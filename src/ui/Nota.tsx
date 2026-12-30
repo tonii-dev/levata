@@ -1,0 +1,271 @@
+import { signal } from '@preact/signals';
+import { useMemo, useState } from 'preact/hooks';
+import { dataBreve, dataLunga, giornoDi, GIORNI_CORTI, iso, nomeGiorno, quando, settimana } from '../calendario';
+import { AGGIO, type Ordine, type Prodotto } from '../negozio';
+import { perLogista, unita, type Nota as TNota, type Riga } from '../nota';
+import { adesso, adotta, daConfermare, dici, finestraDi, negozio, nota, opzioni, registra, tipoNota, tipoScelto, vai } from '../stato';
+import { xlsx } from '../xlsx';
+import { CercaProdotto, coda, consegnaMs, euro, euroTondi, Foglio, Icona, kg, numero, Passo, scala, scarica, Segmenti, Sigaretta, Sotto, successivaMs, useScanner, Vuoto } from './comuni';
+import { Conta } from './Conta';
+
+/** Righe già guardate in questa sessione. */
+const viste = signal<Set<string>>(new Set());
+const foglio = signal<'invio' | 'storico' | 'conta' | null>(null);
+const arrivo = signal<string | null>(null);
+const daContare = signal<string[] | null>(null);
+
+const imposta = (n: TNota, x: Riga, q: number) => registra({ k: 'ritocco', nota: n.chiave, p: x.p.id, q: q === x.consiglio ? null : q });
+const segna = (id: string) => { viste.value = new Set(viste.value).add(id); };
+
+function resta(ms: number) {
+  if (ms <= 0) return 'scaduta';
+  const m = Math.floor(ms / 60_000), h = Math.floor(m / 60), g = Math.floor(h / 24);
+  return g > 1 ? `mancano ${g} giorni` : g === 1 ? 'manca un giorno' : h >= 1 ? `mancano ${h} h ${m % 60} min` : `mancano ${m} minuti`;
+}
+
+export function Nota() {
+  const n = nota.value, neg = negozio.value, ora = adesso.value, oggi = giornoDi(ora), f = n.f;
+  const [filtro, metti] = useState(''), [tutte, mostra] = useState(false), [ignote, mostraIgnote] = useState(false);
+  const inviata = [...neg.ordini.values()].find((o) => o.tipo === f.tipo && o.consegna === f.consegna);
+  const guarda = n.righe.filter((x) => x.daGuardare && !viste.value.has(n.chiave + x.p.id));
+  const cieche = n.righe.filter((x) => x.cieca && !x.colli), chiaro = n.righe.filter((x) => !guarda.includes(x) && !cieche.includes(x));
+  const pronte = chiaro.filter((x) => x.colli > 0 || x.ritoccata), ferme = chiaro.filter((x) => x.colli === 0 && !x.ritoccata);
+  const buchi = n.righe.filter((x) => x.segnali.includes('buca'));
+  const straord = finestraDi('S');
+  const inConsegna = neg.ordiniAperti().filter((o) => o.consegna <= oggi);
+
+  useScanner((c) => {
+    const id = neg.perBarcode.get(c);
+    if (!id) { dici(`Codice ${c} non riconosciuto: passalo prima in cassa.`, undefined, 'male'); return; }
+    vaiA(id);
+  });
+  const vaiA = (id: string) => { segna(n.chiave + id); mostra(true); mostraIgnote(true); metti(''); setTimeout(() => { const el = document.getElementById('r-' + id); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.classList.add('lampo'); setTimeout(() => el?.classList.remove('lampo'), 1600); }, 60); };
+
+  if (!n.righe.length) return <Inizio />;
+  const vedi = (x: Riga) => !filtro || (x.p.nome + ' ' + (x.p.alias ?? '')).toLowerCase().includes(filtro.toLowerCase());
+
+  return (
+    <div class="pag nota">
+      <section class="principale">
+        <header class="testa-nota">
+          <Segmenti etichetta="Tipo di nota" v={tipoNota.value} cambia={(t) => { tipoScelto.value = t; }} voci={[['R', 'Regolare'], ['S', 'Straordinaria']]} />
+          <h1>Nota di {nomeGiorno(f.nota)}</h1>
+          <p class="arriva">Arriva <b>{quando(f.consegna, oggi)}</b>, deve bastare fino a <b>{quando(f.successiva, oggi)}</b>.</p>
+          <p class={`scade${f.scade - ora < 3 * 3_600_000 ? ' brace' : ''}`}><Icona n="orologio" s={18} />Da inviare entro {quando(giornoDi(f.scade), oggi)} alle {new Date(f.scade).getHours()}:00 · {resta(f.scade - ora)}</p>
+          {f.spostata && <p class="striscia"><Icona n="camion" /><span><b>{f.spostata}:</b> la consegna slitta a {dataLunga(f.consegna)}. Verificalo sul calendario Logista.</span></p>}
+          {f.anticipata && <p class="striscia attento"><Icona n="brace" /><span><b>{f.anticipata} anticipa la scadenza</b> a {dataLunga(giornoDi(f.scade))}. Controlla sul portale che l'orario sia confermato.</span></p>}
+        </header>
+
+        {inConsegna.map((o) => (
+          <div class="striscia buona" key={o.id}><Icona n="camion" /><span><b>È arrivata la merce di {quando(o.consegna, oggi)}?</b> {riassunto(o, neg.prodotti)}</span>
+            <div class="gesti"><button type="button" class="pieno" onClick={() => scaricaMerce(o)}>Tutto arrivato</button><button type="button" onClick={() => { arrivo.value = o.id; }}>Manca qualcosa</button></div></div>
+        ))}
+        {inviata && <div class="striscia buona"><Icona n="fatto" /><span><b>Nota già inviata</b> {quando(giornoDi(inviata.t), oggi)}: {riassunto(inviata, neg.prodotti)}. Le quantità qui sotto sono solo aggiunte.</span>
+          <div class="gesti"><button type="button" onClick={() => { registra({ k: 'annulla', rif: inviata.id }); dici('Nota riaperta: ricordati di annullarla anche sul portale.'); }}>Riapri la nota</button></div></div>}
+        {f.tipo === 'R' && buchi.length > 0 && straord.consegna < f.consegna && (
+          <div class="striscia attento"><Icona n="brace" /><span><b>{buchi.length === 1 ? 'Un prodotto finisce' : `${buchi.length} prodotti finiscono`} prima di {quando(f.consegna, oggi)}.</b> Con una straordinaria {buchi.length === 1 ? 'lo' : 'li'} hai {quando(straord.consegna, oggi)}.</span>
+            <div class="gesti"><button type="button" onClick={() => { tipoScelto.value = 'S'; scrollTo(0, 0); }}>Prepara la straordinaria</button></div></div>
+        )}
+        {cieche.length > 0 && <div class="striscia"><Icona n="scaffale" /><span><b>{cieche.length === 1 ? 'Un prodotto mai contato.' : `${cieche.length} prodotti mai contati.`}</b> Senza sapere cosa hai non propongo niente. Conta lo scaffale adesso e di nuovo alla prossima nota: dalla differenza capisco quanto vendi, anche senza usare la cassa.</span>
+          <div class="gesti"><button type="button" class="pieno" onClick={() => { daContare.value = cieche.map((x) => x.p.id); foglio.value = 'conta'; }}>Conta ora</button></div></div>}
+        {daConfermare.value.length > 0 && <div class="striscia"><Icona n="codice" /><span><b>{daConfermare.value.length} codici a barre da abbinare.</b> Ti propongo il prodotto, tu confermi.</span><div class="gesti"><button type="button" onClick={() => vai('scaffale/conferme')}>Abbina ora</button></div></div>}
+
+        <div class="cerca-riga"><CercaProdotto segnaposto="Aggiungi alla nota: cerca o passa lo scanner" scegli={(s) => {
+          const id = 'mio' in s ? s.mio.id : adotta(s.voce), x = nota.value.righe.find((r) => r.p.id === id);
+          if (x && x.colli === 0) registra({ k: 'ritocco', nota: n.chiave, p: id, q: 1 });
+          vaiA(id);
+        }} /></div>
+
+        {(guarda.length > 0 || pronte.length > 0) && <Assi n={n} ora={ora} />}
+        {guarda.length > 0 ? (
+          <section class="gruppo">
+            <h2>Da guardare <span>{guarda.length}</span></h2>
+            <ul class="schede">{guarda.map((x) => <Scheda key={x.p.id} x={x} n={n} ora={ora} />)}</ul>
+          </section>
+        ) : pronte.length > 0 && <p class="controllato"><Icona n="fatto" />Tutto controllato: le quantità qui sotto sono pronte.</p>}
+
+        {pronte.length > 0 && <section class="gruppo">
+          <h2>Pronti <span>{pronte.length}</span>{pronte.length > 12 && <input type="search" placeholder="Filtra" aria-label="Filtra i prodotti pronti" value={filtro} onInput={(e) => metti(e.currentTarget.value)} />}</h2>
+          <ul class="righe">{pronte.filter(vedi).map((x) => <RigaNota key={x.p.id} x={x} n={n} ora={ora} />)}</ul>
+        </section>}
+        {ferme.length > 0 && <section class="gruppo">
+          <h2><button type="button" class="apri" aria-expanded={tutte} onClick={() => mostra(!tutte)}>Non servono <span>{ferme.length}</span></button></h2>
+          {tutte && <ul class="righe">{ferme.filter(vedi).map((x) => <RigaNota key={x.p.id} x={x} n={n} ora={ora} />)}</ul>}
+        </section>}
+        {cieche.length > 0 && <section class="gruppo">
+          <h2><button type="button" class="apri" aria-expanded={ignote} onClick={() => mostraIgnote(!ignote)}>Mai contati <span>{cieche.length}</span></button></h2>
+          {ignote && <ul class="righe">{cieche.filter(vedi).map((x) => <RigaNota key={x.p.id} x={x} n={n} ora={ora} />)}</ul>}
+        </section>}
+      </section>
+
+      <Riepilogo n={n} mancano={guarda.length} />
+      {foglio.value === 'invio' && <Invio n={n} mancano={guarda.length} />}
+      {foglio.value === 'storico' && <Storico />}
+      {foglio.value === 'conta' && <Conta chiudi={() => { foglio.value = null; daContare.value = null; }} solo={daContare.value ?? n.righe.filter((x) => x.segnali.includes('conta')).map((x) => x.p.id)} />}
+      {arrivo.value && neg.ordini.get(arrivo.value) && <Arrivo o={neg.ordini.get(arrivo.value)!} />}
+    </div>
+  );
+}
+
+function Inizio() {
+  return (
+    <div class="pag stretta">
+      <h1>La tua prima nota</h1>
+      <Vuoto titolo="Dimmi cosa tieni sullo scaffale">
+        <p>Scegli i prodotti dal listino ADM (prezzi e codici ci sono già), oppure importa quelli che hai. Poi conti lo scaffale una volta e da lì calcolo io.</p>
+        <div class="gesti"><button type="button" class="pieno" onClick={() => vai('scaffale/listino')}>Scegli dal listino</button><button type="button" onClick={() => vai('impostazioni')}>Importa i miei prodotti</button></div>
+      </Vuoto>
+    </div>
+  );
+}
+
+function Assi({ n, ora }: { n: TNota; ora: number }) {
+  const tot = scala(n.f) - ora, p = (t: number) => `${((t - ora) / tot) * 100}%`;
+  const et = (g: number) => `${GIORNI_CORTI[settimana(g)]} ${dataBreve(g).split(' ')[0]}`;
+  return (
+    <div class="assi" aria-hidden="true"><div>
+      <span class="ora">oggi</span><span style={{ left: p(consegnaMs(n.f)) }}><Icona n="camion" s={15} />{et(n.f.consegna)}</span><span style={{ left: p(successivaMs(n.f)) }}><Icona n="camion" s={15} />{et(n.f.successiva)}</span>
+    </div></div>
+  );
+}
+
+const stato = (x: Riga) => `${x.nota ? `${x.giac < 0 ? 'Risultano' : 'Ne hai'} ${x.giac}` : 'Mai contate'}${x.arrivo ? ` + ${x.arrivo} in arrivo` : ''}`;
+
+function Scheda({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
+  const [q, metti] = useState(''), conta = x.segnali.includes('conta');
+  const salva = () => { if (q === '') return; registra({ k: 'conta', p: x.p.id, q: Math.max(0, Math.round(+q)) }); metti(''); };
+  return (
+    <li class="scheda" id={'r-' + x.p.id}>
+      <div class="chi"><b>{x.p.nome}</b><Sotto p={x.p} codice={false} /></div>
+      <Sigaretta x={x} f={n.f} ora={ora} />
+      <p class="motivo">{x.motivo}</p>
+      {conta && <form class="contale" onSubmit={(e) => { e.preventDefault(); salva(); }}>
+        <label>Quante ne hai?<input inputMode="numeric" pattern="[0-9]*" value={q} onInput={(e) => metti(e.currentTarget.value.replace(/\D/g, ''))} placeholder="pacchetti" /></label>
+        <button type="submit" class={q !== '' ? 'pieno' : ''} disabled={q === ''}>Segna</button></form>}
+      <div class="decidi"><Passo v={x.colli} cambia={(v) => imposta(n, x, v)} etichetta={x.p.nome} unita={coda(x.p, x.colli)} />
+        <button type="button" class="ok" onClick={() => segna(n.chiave + x.p.id)}><Icona n="fatto" />Va bene</button></div>
+    </li>
+  );
+}
+
+function RigaNota({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
+  const [aperta, apri] = useState(false);
+  return (
+    <li id={'r-' + x.p.id} class={x.colli ? '' : 'spenta'}>
+      <button type="button" class="chi" aria-expanded={aperta} onClick={() => apri(!aperta)}><b>{x.p.nome}{x.p.formato.includes('morbido') && <em> morbide</em>}</b><span class="sotto">{stato(x)}{x.ritoccata && <mark>consigliate {x.consiglio}</mark>}{x.tagliata && <mark>budget</mark>}{!x.p.logista && <mark>a parte</mark>}</span></button>
+      {!x.cieca && <Sigaretta x={x} f={n.f} ora={ora} />}
+      <Passo piccolo v={x.colli} cambia={(v) => imposta(n, x, v)} etichetta={x.p.nome} />
+      {aperta && <p class="motivo">{x.motivo} <span class="sotto">{!x.cieca && `Circa ${numero(x.stima.media, 1)} al giorno · `}cod. {x.p.aams} · {euro(x.p.prezzo)}</span></p>}
+      {aperta && x.stima.giorni < 14 && <QuanteVendi p={x.p} />}
+    </li>
+  );
+}
+
+/** Quando so poco di un prodotto, una stima a occhio vale più di niente. */
+function QuanteVendi({ p }: { p: Prodotto }) {
+  const [q, metti] = useState('');
+  return (
+    <form class="contale" onSubmit={(e) => { e.preventDefault(); if (q === '') return; registra({ k: 'prodotto', p: p.id, c: { tipica: +q } }); metti(''); }}>
+      <label>A occhio, quante ne vendi a settimana?<input inputMode="numeric" value={q} onInput={(e) => metti(e.currentTarget.value.replace(/\D/g, ''))} placeholder={p.tipica !== undefined ? String(p.tipica) : 'confezioni'} /></label><button type="submit" disabled={q === ''}>Segna</button></form>
+  );
+}
+
+function Riepilogo({ n, mancano }: { n: TNota; mancano: number }) {
+  const neg = negozio.value, o = opzioni.value, [altro, apri] = useState(false);
+  const cambia = (x: Partial<typeof o>) => { opzioni.value = { ...o, ...x }; };
+  return (
+    <aside class="riepilogo">
+      <div class="totali">
+        <p><b>{numero(n.tot.colli)}</b><span>stecche e colli</span></p><p><b>{numero(n.tot.kg, 2)}</b><span>kg convenzionali</span></p><p><b>{euroTondi(n.tot.costo)}</b><span>da pagare, circa</span></p>
+      </div>
+      <div class="azione"><button type="button" class="pieno grande" disabled={!n.tot.colli} onClick={() => { foglio.value = 'invio'; }}>Invia la nota</button>
+        <button type="button" class="regola" aria-expanded={altro} onClick={() => apri(!altro)}><Icona n="impostazioni" /><span>Regola</span></button></div>
+      <div class={`regolazioni${altro ? ' aperte' : ''}`}>
+        <fieldset><legend>Che settimana sarà?</legend><Segmenti etichetta="Che settimana sarà" v={String(o.fattore ?? 1)} cambia={(v) => cambia({ fattore: +v })} voci={[['0.75', 'Fiacca'], ['1', 'Normale'], ['1.25', 'Forte'], ['1.5', 'Festa']]} /></fieldset>
+        <fieldset><legend>Scorta</legend><Segmenti etichetta="Scorta" v={neg.imp.scorta} cambia={(v) => registra({ k: 'impostazioni', c: { scorta: v } })} voci={[['stretta', 'Stretta'], ['giusta', 'Giusta'], ['larga', 'Larga']]} /></fieldset>
+        <fieldset><legend>Spendi al massimo</legend><label class="budget"><span>€</span><input inputMode="numeric" placeholder="nessun limite" value={o.budget ? o.budget / 100 : ''} onChange={(e) => { const v = +e.currentTarget.value.replace(/\D/g, ''); cambia({ budget: v ? v * 100 : undefined }); }} /></label>
+          {n.tagliate > 0 && <p class="sotto">Ho tolto {n.tagliate} colli da chi dura di più.</p>}</fieldset>
+        <div class="gesti colonna"><button type="button" onClick={() => { foglio.value = 'conta'; }}><Icona n="scaffale" />Conta lo scaffale</button><button type="button" onClick={() => { foglio.value = 'storico'; }}><Icona n="orologio" />Note passate</button></div>
+      </div>
+    </aside>
+  );
+}
+
+// ---------- invio ----------
+const elencoTesto = (titolo: string, r: { nome: string; aams?: string; q: string }[]) => `${titolo}\n${r.map((x) => `${x.aams ?? '-'}\t${x.nome}\t${x.q}`).join('\n')}`;
+const pesoRiga = (p: Prodotto, conf: number) => Math.round(conf * p.peso) / 1000;
+export const fileLogista = (r: { p: Prodotto; conf: number }[]) => xlsx('Ordine', [['Codice AAMS', 'Quantità'], ...r.map(({ p, conf }) => [Number(p.aams), pesoRiga(p, conf)])], [16, 14]);
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function Invio({ n, mancano }: { n: TNota; mancano: number }) {
+  const { file, aParte } = useMemo(() => perLogista(n), [n]);
+  const [scaricato, fatto] = useState(false);
+  const righe = file.map((x) => ({ p: x.p, conf: x.colli * x.p.collo })), titolo = `Nota ${n.f.tipo === 'R' ? 'regolare' : 'straordinaria'}, consegna ${dataLunga(n.f.consegna)}`;
+  const testo = elencoTesto(titolo, file.map((x) => ({ nome: nomePieno(x.p), aams: x.p.aams, q: `${unita(x.p, x.colli)}\t${numero(x.kg, 3)} kg` })));
+  const chiudi = () => { foglio.value = null; };
+  const senzaConta = n.righe.filter((x) => x.colli > 0 && x.segnali.includes('conta')).length;
+  const invia = () => {
+    const f = n.f, r = n.righe.filter((x) => x.colli > 0).map((x) => [x.p.id, x.colli * x.p.collo] as [string, number]);
+    const [e] = registra({ k: 'ordine', tipo: f.tipo, consegna: f.consegna, successiva: f.successiva, r });
+    chiudi(); tipoScelto.value = f.tipo; opzioni.value = {}; scrollTo(0, 0);
+    dici(`Nota registrata: ${kg(n.tot.kg)} in arrivo ${nomeGiorno(f.consegna)}.`, { nome: 'Annulla', fai: () => registra({ k: 'annulla', rif: e!.id }) });
+  };
+  return (
+    <Foglio titolo="Invia la nota" chiudi={chiudi} largo piede={<><button type="button" onClick={chiudi}>Torna alla nota</button><button type="button" class="pieno" onClick={invia}>Fatto, l'ho inviata</button></>}>
+      {(mancano > 0 || senzaConta > 0) && <p class="striscia attento"><Icona n="brace" /><span>{mancano > 0 && <><b>{mancano === 1 ? 'Un prodotto è ancora' : `${mancano} prodotti sono ancora`} da guardare.</b> </>}{senzaConta > 0 && `${senzaConta === 1 ? 'Di uno' : `Di ${senzaConta}`} non so quanti ne hai davvero: la quantità è una stima larga.`}</span></p>}
+      <ol class="passi">
+        <li><b>Prendi il file</b><p>{file.length} prodotti, {numero(file.reduce((a, x) => a + x.kg, 0), 2)} kg convenzionali.</p>
+          <div class="gesti"><button type="button" class={scaricato ? '' : 'pieno'} onClick={() => { scarica(`nota-${iso(n.f.consegna)}${n.f.tipo === 'S' ? '-straordinaria' : ''}.xlsx`, fileLogista(righe), XLSX); fatto(true); }}><Icona n="scarica" />File Excel</button>
+            <button type="button" onClick={() => navigator.clipboard.writeText(testo).then(() => dici('Elenco copiato'), () => dici('Copia non riuscita: usa Stampa.', undefined, 'male'))}><Icona n="copia" />Copia elenco</button>
+            <button type="button" onClick={() => print()}><Icona n="stampa" />Stampa</button>
+            {'share' in navigator && <button type="button" onClick={() => navigator.share({ title: titolo, text: testo }).catch(() => {})}><Icona n="invia" />Condividi</button>}</div></li>
+        <li><b>Caricalo sul portale Logista</b><p>Nuovo ordine {n.f.tipo === 'R' ? 'ordinario' : 'straordinario'}, poi «Carica da File Excel». Il totale deve essere {numero(file.reduce((a, x) => a + x.kg, 0), 2)} kg. <a href="https://www.logista.it" target="_blank" rel="noreferrer">Apri Logista</a></p></li>
+        <li><b>Torna qui e conferma</b><p>Così so che la merce è in arrivo e non te la faccio ordinare due volte.</p></li>
+      </ol>
+      {aParte.length > 0 && <div class="aparte"><h3>Da ordinare a parte</h3><p>Non risultano nel listino Logista, quindi non sono nel file.</p><ul>{aParte.map((x) => <li key={x.p.id}><span>{x.p.nome}</span><b>{unita(x.p, x.colli)}</b></li>)}</ul></div>}
+      <table class="stampa"><caption>{titolo}</caption><thead><tr><th>Codice</th><th>Prodotto</th><th>Ordina</th><th>kg conv.</th></tr></thead>
+        <tbody>{file.map((x) => <tr key={x.p.id}><td>{x.p.aams}</td><td>{nomePieno(x.p)}</td><td>{unita(x.p, x.colli)}</td><td>{numero(x.kg, 3)}</td></tr>)}</tbody></table>
+    </Foglio>
+  );
+}
+const nomePieno = (p: Prodotto) => p.nome + (p.formato.includes('morbido') ? ' morbido' : p.formato.endsWith('g') ? ' ' + p.formato : '');
+
+// ---------- merce e storico ----------
+function riassunto(o: Ordine, prodotti: Map<string, Prodotto>) {
+  let k = 0, conf = 0;
+  for (const [id, q] of o.r) { k += (q * (prodotti.get(id)?.peso ?? 0)) / 1000; conf += q; }
+  return `${o.r.length} prodotti, ${numero(conf)} confezioni, ${kg(k)}`;
+}
+function scaricaMerce(o: Ordine, r = o.r) {
+  const [e] = registra({ k: 'arrivo', rif: o.id, r });
+  arrivo.value = null;
+  dici('Merce caricata sullo scaffale.', { nome: 'Annulla', fai: () => registra({ k: 'annulla', rif: e!.id }) });
+}
+function Arrivo({ o }: { o: Ordine }) {
+  const [r, metti] = useState(() => new Map(o.r)), prodotti = negozio.value.prodotti, chiudi = () => { arrivo.value = null; };
+  const mancano = o.r.filter(([id, q]) => (r.get(id) ?? 0) < q).length;
+  return (
+    <Foglio titolo="Cosa è arrivato davvero" chiudi={chiudi} largo piede={<><span class="sotto">{mancano ? `${mancano} incompleti: li ripropongo nella prossima nota` : 'Tutto come ordinato'}</span><button type="button" class="pieno" onClick={() => scaricaMerce(o, [...r].filter(([, q]) => q > 0))}>Carica la merce</button></>}>
+      <ul class="righe semplici">{o.r.map(([id, q]) => { const p = prodotti.get(id)!, v = r.get(id) ?? 0, c = p.collo; return (
+        <li key={id} class={v < q ? 'manca' : ''}><div class="chi"><b>{p.nome}</b><span class="sotto">Ordinate {unita(p, q / c)}</span></div><Passo piccolo v={v / c} cambia={(x) => metti(new Map(r).set(id, x * c))} etichetta={p.nome} /></li>); })}</ul>
+    </Foglio>
+  );
+}
+function Storico() {
+  const neg = negozio.value, oggi = giornoDi(adesso.value), [vista, apri] = useState<string | null>(null);
+  const tutte = [...neg.ordini.values()].sort((a, b) => b.t - a.t), o = vista ? neg.ordini.get(vista) : undefined;
+  const costo = (x: Ordine) => x.r.reduce((a, [id, q]) => a + q * (neg.prodotti.get(id)?.prezzo ?? 0) * (1 - AGGIO), 0);
+  const riusa = (x: Ordine) => {
+    const k = nota.value.chiave, dentro = new Map(x.r);
+    registra(...nota.value.righe.map((y) => ({ k: 'ritocco' as const, nota: k, p: y.p.id, q: Math.round((dentro.get(y.p.id) ?? 0) / y.p.collo) })));
+    foglio.value = null; dici('Quantità copiate nella nota in corso.');
+  };
+  return (
+    <Foglio titolo={o ? dataLunga(o.consegna) : 'Note passate'} chiudi={() => { foglio.value = null; }} largo piede={o && <><button type="button" onClick={() => apri(null)}><Icona n="indietro" />Elenco</button>
+      <button type="button" onClick={() => scarica(`nota-${iso(o.consegna)}.xlsx`, fileLogista(o.r.map(([id, conf]) => ({ p: neg.prodotti.get(id)!, conf })).filter((x) => x.p?.aams && x.p.logista)), XLSX)}><Icona n="scarica" />File</button><button type="button" class="pieno" onClick={() => riusa(o)}>Riusa queste quantità</button></>}>
+      {!o ? (tutte.length ? <ul class="righe semplici">{tutte.map((x) => <li key={x.id}><button type="button" class="chi" onClick={() => apri(x.id)}><b>{x.tipo === 'R' ? 'Regolare' : 'Straordinaria'} · arrivo {quando(x.consegna, oggi)}</b><span class="sotto">{riassunto(x, neg.prodotti)} · {x.arrivato ? 'arrivata' : 'in viaggio'}</span></button><span class="prezzo">{euroTondi(costo(x))}</span></li>)}</ul> : <Vuoto titolo="Ancora nessuna nota inviata" />)
+        : <ul class="righe semplici">{o.r.map(([id, q]) => { const p = neg.prodotti.get(id), a = o.arrivato && (new Map(o.arrivato.r).get(id) ?? 0); return p && <li key={id}><div class="chi"><b>{p.nome}</b>{a !== undefined && a < q && <span class="sotto">Arrivate {a} su {q}</span>}</div><span class="prezzo">{unita(p, q / p.collo)}</span></li>; })}</ul>}
+    </Foglio>
+  );
+}
+
