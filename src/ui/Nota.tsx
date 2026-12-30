@@ -3,10 +3,11 @@ import { useMemo, useState } from 'preact/hooks';
 import { dataBreve, dataLunga, giornoDi, GIORNI_CORTI, iso, nomeGiorno, quando, settimana } from '../calendario';
 import { AGGIO, type Ordine, type Prodotto } from '../negozio';
 import { perLogista, unita, type Nota as TNota, type Riga } from '../nota';
-import { adesso, adotta, daConfermare, dici, finestraDi, negozio, nota, opzioni, registra, tipoNota, tipoScelto, vai } from '../stato';
+import { adesso, adotta, dici, finestraDi, negozio, nota, opzioni, registra, riconosci, tipoNota, tipoScelto } from '../stato';
 import { xlsx } from '../xlsx';
 import { CercaProdotto, coda, consegnaMs, euro, euroTondi, Foglio, Icona, kg, numero, Passo, scala, scarica, Segmenti, Sigaretta, Sotto, successivaMs, useScanner, Vuoto } from './comuni';
 import { Conta } from './Conta';
+import { Nuovo } from './Nuovo';
 
 /** Righe già guardate in questa sessione. */
 const viste = signal<Set<string>>(new Set());
@@ -23,25 +24,32 @@ function resta(ms: number) {
   return g > 1 ? `mancano ${g} giorni` : g === 1 ? 'manca un giorno' : h >= 1 ? `mancano ${h} h ${m % 60} min` : `mancano ${m} minuti`;
 }
 
+/** La conta sta fuori dalla pagina: resta aperta anche quando la prima riga trasforma la pagina vuota in una nota. */
 export function Nota() {
+  const righe = nota.value.righe;
+  return <>
+    {righe.length ? <Pagina /> : <Inizio />}
+    {foglio.value === 'conta' && <Conta chiudi={() => { foglio.value = null; daContare.value = null; }} solo={daContare.value ?? righe.filter((x) => x.segnali.includes('conta')).map((x) => x.p.id)} />}
+  </>;
+}
+
+function Pagina() {
   const n = nota.value, neg = negozio.value, ora = adesso.value, oggi = giornoDi(ora), f = n.f;
-  const [filtro, metti] = useState(''), [tutte, mostra] = useState(false), [ignote, mostraIgnote] = useState(false);
+  /** Nessuna vendita e nessuna nota alle spalle: non c'è ancora niente da cui imparare. */
+  const prima = !neg.ordini.size && !neg.venduto.size && !neg.stimato.size;
+  const [filtro, metti] = useState(''), [tutte, mostra] = useState(false), [ignote, mostraIgnote] = useState(false), [ignoto, chiedi] = useState<string | null>(null);
   const inviata = [...neg.ordini.values()].find((o) => o.tipo === f.tipo && o.consegna === f.consegna);
-  const guarda = n.righe.filter((x) => x.daGuardare && !viste.value.has(n.chiave + x.p.id));
-  const cieche = n.righe.filter((x) => x.cieca && !x.colli), chiaro = n.righe.filter((x) => !guarda.includes(x) && !cieche.includes(x));
-  const pronte = chiaro.filter((x) => x.colli > 0 || x.ritoccata), ferme = chiaro.filter((x) => x.colli === 0 && !x.ritoccata);
+  const guarda = prima ? [] : n.righe.filter((x) => x.daGuardare && !viste.value.has(n.chiave + x.p.id));
+  const mai = n.righe.filter((x) => x.cieca && !x.colli), cieche = prima ? [] : mai, chiaro = n.righe.filter((x) => !guarda.includes(x) && !cieche.includes(x));
+  // La prima volta un elenco solo, in ordine alfabetico e senza previsioni: sarebbero inventate.
+  const pronte = prima ? [...chiaro].sort((a, b) => a.p.nome.localeCompare(b.p.nome)) : chiaro.filter((x) => x.colli > 0 || x.ritoccata), ferme = prima ? [] : chiaro.filter((x) => x.colli === 0 && !x.ritoccata);
   const buchi = n.righe.filter((x) => x.segnali.includes('buca'));
   const straord = finestraDi('S');
   const inConsegna = neg.ordiniAperti().filter((o) => o.consegna <= oggi);
 
-  useScanner((c) => {
-    const id = neg.perBarcode.get(c);
-    if (!id) { dici(`Codice ${c} non riconosciuto: passalo prima in cassa.`, undefined, 'male'); return; }
-    vaiA(id);
-  });
+  useScanner((c) => { const x = riconosci(c); if (x) vaiA(x.id); else chiedi(c); });
   const vaiA = (id: string) => { segna(n.chiave + id); mostra(true); mostraIgnote(true); metti(''); setTimeout(() => { const el = document.getElementById('r-' + id); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.classList.add('lampo'); setTimeout(() => el?.classList.remove('lampo'), 1600); }, 60); };
 
-  if (!n.righe.length) return <Inizio />;
   const vedi = (x: Riga) => !filtro || (x.p.nome + ' ' + (x.p.alias ?? '')).toLowerCase().includes(filtro.toLowerCase());
 
   return (
@@ -66,9 +74,10 @@ export function Nota() {
           <div class="striscia attento"><Icona n="brace" /><span><b>{buchi.length === 1 ? 'Un prodotto finisce' : `${buchi.length} prodotti finiscono`} prima di {quando(f.consegna, oggi)}.</b> Con una straordinaria {buchi.length === 1 ? 'lo' : 'li'} hai {quando(straord.consegna, oggi)}.</span>
             <div class="gesti"><button type="button" onClick={() => { tipoScelto.value = 'S'; scrollTo(0, 0); }}>Prepara la straordinaria</button></div></div>
         )}
-        {cieche.length > 0 && <div class="striscia"><Icona n="scaffale" /><span><b>{cieche.length === 1 ? 'Un prodotto mai contato.' : `${cieche.length} prodotti mai contati.`}</b> Senza sapere cosa hai non propongo niente. Conta lo scaffale adesso e di nuovo alla prossima nota: dalla differenza capisco quanto vendi, anche senza usare la cassa.</span>
-          <div class="gesti"><button type="button" class="pieno" onClick={() => { daContare.value = cieche.map((x) => x.p.id); foglio.value = 'conta'; }}>Conta ora</button></div></div>}
-        {daConfermare.value.length > 0 && <div class="striscia"><Icona n="codice" /><span><b>{daConfermare.value.length} codici a barre da abbinare.</b> Ti propongo il prodotto, tu confermi.</span><div class="gesti"><button type="button" onClick={() => vai('scaffale/conferme')}>Abbina ora</button></div></div>}
+        {prima ? <div class="striscia"><Icona n="nota" /><span><b>È la tua prima nota: le quantità mettile tu, come hai sempre fatto.</b> Dalla prossima te le propongo io.</span>
+          {mai.length > 0 && <div class="gesti"><button type="button" onClick={() => { daContare.value = mai.map((x) => x.p.id); foglio.value = 'conta'; }}>Scrivi quanti ne hai</button></div>}</div>
+          : cieche.length > 0 && <div class="striscia"><Icona n="scaffale" /><span><b>{cieche.length === 1 ? 'Un prodotto mai contato.' : `${cieche.length} prodotti mai contati.`}</b> Dimmi quanti ne hai e li propongo io.</span>
+            <div class="gesti"><button type="button" onClick={() => { daContare.value = cieche.map((x) => x.p.id); foglio.value = 'conta'; }}>Scrivi quanti ne hai</button></div></div>}
 
         <div class="cerca-riga"><CercaProdotto segnaposto="Aggiungi alla nota: cerca o passa lo scanner" scegli={(s) => {
           const id = 'mio' in s ? s.mio.id : adotta(s.voce), x = nota.value.righe.find((r) => r.p.id === id);
@@ -76,17 +85,17 @@ export function Nota() {
           vaiA(id);
         }} /></div>
 
-        {(guarda.length > 0 || pronte.length > 0) && <Assi n={n} ora={ora} />}
+        {!prima && (guarda.length > 0 || pronte.length > 0) && <Assi n={n} ora={ora} />}
         {guarda.length > 0 ? (
           <section class="gruppo">
             <h2>Da guardare <span>{guarda.length}</span></h2>
             <ul class="schede">{guarda.map((x) => <Scheda key={x.p.id} x={x} n={n} ora={ora} />)}</ul>
           </section>
-        ) : pronte.length > 0 && <p class="controllato"><Icona n="fatto" />Tutto controllato: le quantità qui sotto sono pronte.</p>}
+        ) : !prima && pronte.length > 0 && <p class="controllato"><Icona n="fatto" />Tutto controllato: le quantità qui sotto sono pronte.</p>}
 
         {pronte.length > 0 && <section class="gruppo">
-          <h2>Pronti <span>{pronte.length}</span>{pronte.length > 12 && <input type="search" placeholder="Filtra" aria-label="Filtra i prodotti pronti" value={filtro} onInput={(e) => metti(e.currentTarget.value)} />}</h2>
-          <ul class="righe">{pronte.filter(vedi).map((x) => <RigaNota key={x.p.id} x={x} n={n} ora={ora} />)}</ul>
+          <h2>{prima ? 'I tuoi prodotti' : 'Pronti'} <span>{pronte.length}</span>{pronte.length > 12 && <input type="search" placeholder="Filtra" aria-label="Filtra i prodotti pronti" value={filtro} onInput={(e) => metti(e.currentTarget.value)} />}</h2>
+          <ul class={prima ? 'righe semplici' : 'righe'}>{pronte.filter(vedi).map((x) => <RigaNota key={x.p.id} x={x} n={n} ora={ora} barra={!prima} />)}</ul>
         </section>}
         {ferme.length > 0 && <section class="gruppo">
           <h2><button type="button" class="apri" aria-expanded={tutte} onClick={() => mostra(!tutte)}>Non servono <span>{ferme.length}</span></button></h2>
@@ -101,7 +110,7 @@ export function Nota() {
       <Riepilogo n={n} mancano={guarda.length} />
       {foglio.value === 'invio' && <Invio n={n} mancano={guarda.length} />}
       {foglio.value === 'storico' && <Storico />}
-      {foglio.value === 'conta' && <Conta chiudi={() => { foglio.value = null; daContare.value = null; }} solo={daContare.value ?? n.righe.filter((x) => x.segnali.includes('conta')).map((x) => x.p.id)} />}
+      {ignoto && <Nuovo codice={ignoto} chiudi={() => chiedi(null)} fatto={vaiA} />}
       {arrivo.value && neg.ordini.get(arrivo.value) && <Arrivo o={neg.ordini.get(arrivo.value)!} />}
     </div>
   );
@@ -111,9 +120,9 @@ function Inizio() {
   return (
     <div class="pag stretta">
       <h1>La tua prima nota</h1>
-      <Vuoto titolo="Dimmi cosa tieni sullo scaffale">
-        <p>Scegli i prodotti dal listino ADM (prezzi e codici ci sono già), oppure importa quelli che hai. Poi conti lo scaffale una volta e da lì calcolo io.</p>
-        <div class="gesti"><button type="button" class="pieno" onClick={() => vai('scaffale/listino')}>Scegli dal listino</button><button type="button" onClick={() => vai('impostazioni')}>Importa i miei prodotti</button></div>
+      <Vuoto titolo="Passa lo scaffale allo scanner">
+        <p>Ogni pacchetto vale uno, ogni stecca dieci. Nome, codice e prezzo li metto io: tu guardi solo che il numero sia giusto.</p>
+        <div class="gesti"><button type="button" class="pieno" onClick={() => { foglio.value = 'conta'; }}>Comincia</button></div>
       </Vuoto>
     </div>
   );
@@ -140,35 +149,27 @@ function Scheda({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
       <Sigaretta x={x} f={n.f} ora={ora} />
       <p class="motivo">{x.motivo}</p>
       {conta && <form class="contale" onSubmit={(e) => { e.preventDefault(); salva(); }}>
-        <label>Quante ne hai?<input inputMode="numeric" pattern="[0-9]*" value={q} onInput={(e) => metti(e.currentTarget.value.replace(/\D/g, ''))} placeholder="pacchetti" /></label>
-        <button type="submit" class={q !== '' ? 'pieno' : ''} disabled={q === ''}>Segna</button></form>}
+        <label>Quanti ne hai?<input inputMode="numeric" pattern="[0-9]*" value={q} onInput={(e) => metti(e.currentTarget.value.replace(/\D/g, ''))} placeholder="pacchetti" /></label>
+        <button type="submit" class={q !== '' ? 'pieno' : ''} disabled={q === ''}>Salva</button></form>}
       <div class="decidi"><Passo v={x.colli} cambia={(v) => imposta(n, x, v)} etichetta={x.p.nome} unita={coda(x.p, x.colli)} />
         <button type="button" class="ok" onClick={() => segna(n.chiave + x.p.id)}><Icona n="fatto" />Va bene</button></div>
     </li>
   );
 }
 
-function RigaNota({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
+function RigaNota({ x, n, ora, barra = !x.cieca }: { x: Riga; n: TNota; ora: number; barra?: boolean }) {
   const [aperta, apri] = useState(false);
   return (
     <li id={'r-' + x.p.id} class={x.colli ? '' : 'spenta'}>
       <button type="button" class="chi" aria-expanded={aperta} onClick={() => apri(!aperta)}><b>{x.p.nome}{x.p.formato.includes('morbido') && <em> morbide</em>}</b><span class="sotto">{stato(x)}{x.ritoccata && <mark>consigliate {x.consiglio}</mark>}{x.tagliata && <mark>budget</mark>}{!x.p.logista && <mark>a parte</mark>}</span></button>
-      {!x.cieca && <Sigaretta x={x} f={n.f} ora={ora} />}
+      {barra && <Sigaretta x={x} f={n.f} ora={ora} />}
       <Passo piccolo v={x.colli} cambia={(v) => imposta(n, x, v)} etichetta={x.p.nome} />
-      {aperta && <p class="motivo">{x.motivo} <span class="sotto">{!x.cieca && `Circa ${numero(x.stima.media, 1)} al giorno · `}cod. {x.p.aams} · {euro(x.p.prezzo)}</span></p>}
-      {aperta && x.stima.giorni < 14 && <QuanteVendi p={x.p} />}
+      {aperta && barra && <p class="motivo">{x.motivo} <span class="sotto">{!x.cieca && `Circa ${numero(x.stima.media, 1)} al giorno · `}cod. {x.p.aams} · {euro(x.p.prezzo)}</span></p>}
+
     </li>
   );
 }
 
-/** Quando so poco di un prodotto, una stima a occhio vale più di niente. */
-function QuanteVendi({ p }: { p: Prodotto }) {
-  const [q, metti] = useState('');
-  return (
-    <form class="contale" onSubmit={(e) => { e.preventDefault(); if (q === '') return; registra({ k: 'prodotto', p: p.id, c: { tipica: +q } }); metti(''); }}>
-      <label>A occhio, quante ne vendi a settimana?<input inputMode="numeric" value={q} onInput={(e) => metti(e.currentTarget.value.replace(/\D/g, ''))} placeholder={p.tipica !== undefined ? String(p.tipica) : 'confezioni'} /></label><button type="submit" disabled={q === ''}>Segna</button></form>
-  );
-}
 
 function Riepilogo({ n, mancano }: { n: TNota; mancano: number }) {
   const neg = negozio.value, o = opzioni.value, [altro, apri] = useState(false);
@@ -185,7 +186,7 @@ function Riepilogo({ n, mancano }: { n: TNota; mancano: number }) {
         <fieldset><legend>Scorta</legend><Segmenti etichetta="Scorta" v={neg.imp.scorta} cambia={(v) => registra({ k: 'impostazioni', c: { scorta: v } })} voci={[['stretta', 'Stretta'], ['giusta', 'Giusta'], ['larga', 'Larga']]} /></fieldset>
         <fieldset><legend>Spendi al massimo</legend><label class="budget"><span>€</span><input inputMode="numeric" placeholder="nessun limite" value={o.budget ? o.budget / 100 : ''} onChange={(e) => { const v = +e.currentTarget.value.replace(/\D/g, ''); cambia({ budget: v ? v * 100 : undefined }); }} /></label>
           {n.tagliate > 0 && <p class="sotto">Ho tolto {n.tagliate} colli da chi dura di più.</p>}</fieldset>
-        <div class="gesti colonna"><button type="button" onClick={() => { foglio.value = 'conta'; }}><Icona n="scaffale" />Conta lo scaffale</button><button type="button" onClick={() => { foglio.value = 'storico'; }}><Icona n="orologio" />Note passate</button></div>
+        <div class="gesti colonna"><button type="button" onClick={() => { foglio.value = 'conta'; }}><Icona n="scaffale" />Quanti ne ho</button><button type="button" onClick={() => { foglio.value = 'storico'; }}><Icona n="orologio" />Note passate</button></div>
       </div>
     </aside>
   );

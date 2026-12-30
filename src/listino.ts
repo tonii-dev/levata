@@ -1,20 +1,30 @@
 /** Il catalogo ufficiale ADM e la ricerca, che capisce come si chiamano le cose al banco. */
 import type { Prodotto, Tipo } from './negozio';
 
-export type Voce = [codice: string, nome: string, tipo: Tipo, prezzo: number, peso: number, formato: string, logista: 0 | 1];
-export interface Listino { fonte: string; date: Partial<Record<Tipo, string>>; voci: Voce[]; perCodice: Map<string, Voce> }
+export type Voce = [codice: string, nome: string, tipo: Tipo, prezzo: number, peso: number, formato: string, logista: 0 | 1, barre?: string, stecche?: string, collo?: number];
+export interface Listino { fonte: string; date: Partial<Record<Tipo, string>>; voci: Voce[]; perCodice: Map<string, Voce>; perBarre: Map<string, { v: Voce; stecca: boolean }> }
+
+/** Dal codice a barre al prodotto: il pacchetto e, se noto, la stecca intera. */
+export function codiciABarre(voci: Voce[]) {
+  const m: Listino['perBarre'] = new Map();
+  for (const v of voci) {
+    for (const c of v[7]?.split(' ') ?? []) if (c) m.set(c, { v, stecca: false });
+    for (const c of v[8]?.split(' ') ?? []) if (c) m.set(c, { v, stecca: true });
+  }
+  return m;
+}
 
 let attesa: Promise<Listino> | undefined;
 export function caricaListino(): Promise<Listino> {
   return (attesa ??= fetch(import.meta.env.BASE_URL + 'listino.json')
     .then((r) => { if (!r.ok) throw new Error('Listino non disponibile'); return r.json(); })
-    .then((j: Omit<Listino, 'perCodice'>) => ({ ...j, perCodice: new Map(j.voci.map((v) => [v[0], v])) }))
+    .then((j: Omit<Listino, 'perCodice' | 'perBarre'>) => ({ ...j, perCodice: new Map(j.voci.map((v) => [v[0], v])), perBarre: codiciABarre(j.voci) }))
     .catch((e) => { attesa = undefined; throw e; }));
 }
 
-/** A quanti pezzi si ordina di solito: valore di partenza, modificabile su ogni prodotto. */
+/** A quanti pezzi si ordina: quello vero se lo conosco, altrimenti il più comune per quel tipo. */
 export const colloTipico = (v: Voce) =>
-  v[2] === 'S' || v[2] === 'R' ? 10 : v[2] === 'T' ? 5 : (v[2] === 'C' || v[2] === 'G') && v[3] < 1500 ? 10 : 1;
+  v[9] || (v[2] === 'S' || v[2] === 'R' || v[2] === 'T' || ((v[2] === 'C' || v[2] === 'G') && v[3] < 1500) ? 10 : 1);
 
 export const daVoce = (v: Voce): Omit<Prodotto, 'id'> => ({
   nome: v[1], aams: v[0], tipo: v[2], prezzo: v[3], peso: v[4], formato: v[5], logista: v[6] === 1, barcode: [], collo: colloTipico(v), attivo: true,

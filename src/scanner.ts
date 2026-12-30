@@ -5,35 +5,37 @@
 import { useEffect, useRef } from 'preact/hooks';
 
 type Ascolto = (codice: string) => void;
-const pila: { f: Ascolto }[] = [];
+const pila: { f: Ascolto; sopra: boolean }[] = [];
 let buffer = '', ultimo = 0;
+/** Il campo con il cursore e cosa c'era scritto prima della raffica: dopo la lettura torna com'era. */
+let campo: HTMLInputElement | null = null, prima = '';
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const ora = e.timeStamp;
   if (ora - ultimo > 80) buffer = '';
-  if (/^[0-9A-Za-z]$/.test(e.key)) { buffer += e.key; ultimo = ora; return; }
+  if (/^[0-9A-Za-z]$/.test(e.key)) {
+    if (!buffer) { campo = document.activeElement instanceof HTMLInputElement ? document.activeElement : null; prima = campo?.value ?? ''; }
+    buffer += e.key; ultimo = ora; return;
+  }
   if ((e.key === 'Enter' || e.key === 'Tab') && buffer.length >= 6 && /\d{5}/.test(buffer)) {
     e.preventDefault(); e.stopImmediatePropagation();
-    const codice = buffer, a = document.activeElement;
+    const codice = buffer;
     buffer = '';
-    if (a instanceof HTMLInputElement && a.value.endsWith(codice)) {
-      a.value = a.value.slice(0, -codice.length);
-      a.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    if (campo && campo.value !== prima) { campo.value = prima; campo.dispatchEvent(new Event('input', { bubbles: true })); }
     leggi(codice);
   }
 }, true);
 
-export function leggi(codice: string) { pila[pila.length - 1]?.f(codice); }
+export function leggi(codice: string) { (pila.findLast((x) => x.sopra) ?? pila[pila.length - 1])?.f(codice); }
 
-/** Finché il componente è a schermo, i codici letti arrivano a lui (l'ultimo aperto vince). */
-export function useScanner(f: Ascolto, attivo = true) {
+/** Finché il componente è a schermo, i codici letti arrivano a lui: l'ultimo aperto vince, e un foglio vince sulla pagina. */
+export function useScanner(f: Ascolto, attivo = true, sopra = false) {
   const rif = useRef(f);
   rif.current = f;
   useEffect(() => {
     if (!attivo) return;
-    const v = { f: (c: string) => rif.current(c) };
+    const v = { f: (c: string) => rif.current(c), sopra };
     pila.push(v);
     return () => { pila.splice(pila.indexOf(v), 1); };
   }, [attivo]);

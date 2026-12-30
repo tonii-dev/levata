@@ -84,8 +84,8 @@ export const consegnaMs = (f: Nota['f']) => locale(f.consegna);
 export const successivaMs = (f: Nota['f']) => locale(f.successiva);
 export const scala = (f: Nota['f']) => successivaMs(f) + 3 * MS;
 
-export const Sotto = ({ p, codice = true }: { p: Pick<Prodotto, 'aams' | 'tipo' | 'formato' | 'alias'>; codice?: boolean }) => (
-  <span class="sotto">{[p.alias && `«${p.alias.toLowerCase()}»`, formato(p), codice && p.aams && `cod. ${p.aams}`].filter(Boolean).join(' · ')}</span>
+export const Sotto = ({ p, codice = true }: { p: Pick<Prodotto, 'aams' | 'tipo' | 'formato'>; codice?: boolean }) => (
+  <span class="sotto">{[formato(p), codice && p.aams && `cod. ${p.aams}`].filter(Boolean).join(' · ')}</span>
 );
 export const coda = (p: Prodotto, n: number) => unita(p, n).replace(/^\S+ /, '');
 

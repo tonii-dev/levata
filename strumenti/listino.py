@@ -3,7 +3,8 @@
   python strumenti/listino.py                    scarica i PDF da adm.gov.it
   python strumenti/listino.py --da CARTELLA      usa i PDF in CARTELLA, scaricando solo quelli che mancano
 
-Ogni voce: [codice AAMS, nome, tipo, prezzo in centesimi, grammi convenzionali, formato, Logista 1/0]
+Ogni voce: [codice AAMS, nome, tipo, prezzo in centesimi, grammi convenzionali, formato, Logista 1/0], e se noti
+           codici a barre, codici della stecca, confezioni per collo (ADM non li pubblica: stanno in codici.csv)
 Tipi: S sigarette, R stick riscaldati, T trinciati, C sigaretti, G sigari, A altri da fumo (pipa), F fiuto e mastico
 """
 import json, os, re, sys, urllib.parse, urllib.request
@@ -17,6 +18,7 @@ TIPI = {"sigarette": "S", "riscaldati": "R", "trinciati": "T", "sigaretti": "C",
 MINIMI = {"sigarette": 200, "riscaldati": 100, "trinciati": 50, "sigaretti": 150, "sigari": 1500, "altri": 20, "fiuto": 5}
 RADICE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USCITA = os.path.join(RADICE, "public", "listino.json")
+CODICI = os.path.join(RADICE, "strumenti", "codici.csv")
 
 # ---------- nomi scritti tutti allo stesso modo ----------
 MINUSCOLE = {"di", "da", "de", "del", "della", "dei", "delle", "dal", "e", "ed", "y", "of", "and", "by", "a", "al", "en", "con",
@@ -126,6 +128,12 @@ def indirizzi(pagina):
     return trovati
 
 
+def codici_a_barre():
+    with open(CODICI, encoding="utf-8") as f:
+        righe = [r.rstrip("\n").split(";") for r in f if r.strip() and not r.startswith("#")]
+    return {a: [pacco, stecca, int(collo or 0)] for a, pacco, stecca, collo in righe}
+
+
 def main():
     cartella = sys.argv[sys.argv.index("--da") + 1] if "--da" in sys.argv else None
     def prendi(voce):
@@ -166,6 +174,10 @@ def main():
             continue
         visti.add(v[0])
         uniche.append(v)
+    codici = codici_a_barre()
+    for v in uniche:
+        v += codici.get(v[0], [])
+    print("con codice a barre", sum(len(v) > 7 and bool(v[7]) for v in uniche))
     ordine = list(TIPI.values())
     uniche.sort(key=lambda v: (ordine.index(v[2]), v[1].lower(), v[5], v[0]))
     with open(USCITA, "w", encoding="utf-8", newline="\n") as f:

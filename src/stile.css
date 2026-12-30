@@ -35,10 +35,10 @@ button { cursor: pointer; }
 /* ---------- bottoni e campi ---------- */
 .gesti { display: flex; flex-wrap: wrap; gap: 8px; }
 .gesti.colonna { flex-direction: column; }
-:is(button, label):where(.gesti *, .bottone, .testa > *, .foglio footer *, .contale *, .modulo > *, .impostazioni section > *, .conferma > *, .regola, .altri, .ok, .pieno):is(button, .bottone) {
+:is(button, label):where(.gesti *, .bottone, .testa > *, .foglio footer *, .contale *, .modulo > *, .impostazioni section > *, .regola, .altri, .ok, .pieno):is(button, .bottone) {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 16px; border: 1px solid var(--bordo); border-radius: var(--r); background: var(--carta); font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; transition: background .12s, border-color .12s;
 }
-button:where(.gesti *, .testa > *, .foglio footer *, .contale *, .modulo > *, .impostazioni section > *, .conferma > *, .regola, .altri, .ok):hover, .bottone:hover { background: var(--carta-2); }
+button:where(.gesti *, .testa > *, .foglio footer *, .contale *, .modulo > *, .impostazioni section > *, .regola, .altri, .ok):hover, .bottone:hover { background: var(--carta-2); }
 button.pieno { background: var(--blu); border-color: var(--blu); color: var(--su-blu); }
 button.pieno:hover { background: color-mix(in oklab, var(--blu), var(--testo) 16%); }
 button.pieno.scuro { background: var(--testo); border-color: var(--testo); color: var(--carta); }
@@ -218,10 +218,12 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 16px 28px; }
 .codici { display: flex; flex-wrap: wrap; gap: 6px; } .codici li { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--carta-2); font-size: .9rem; } .codici button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; background: none; }
 .foto { position: relative; overflow: hidden; aspect-ratio: 4/3; border-radius: 14px; background: #000; } .foto video { width: 100%; height: 100%; object-fit: cover; } .foto i { position: absolute; inset: 50% 10% auto; height: 2px; background: #ff8a5c; }
 
-.conta { display: grid; gap: 12px; } .conta h3 { font-size: 1.5rem; line-height: 1.15; font-stretch: 110%; min-height: 1.15em; }
-.conta progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: var(--linea); overflow: hidden; } .conta progress::-webkit-progress-bar { background: var(--linea); } .conta progress::-webkit-progress-value { background: var(--blu); } .conta progress::-moz-progress-bar { background: var(--blu); }
-.campi { display: flex; gap: 10px; } .campi button { flex: 1; display: grid; padding: 10px; border: 2px solid var(--linea); border-radius: 12px; background: var(--carta); font-size: .86rem; color: var(--tenue); } .campi button.su { border-color: var(--blu); } .campi b { font-size: 2rem; line-height: 1.1; color: var(--testo); font-stretch: 110%; }
-.tasti { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .tasti button { display: grid; place-items: center; min-height: 54px; border: 1px solid var(--linea); border-radius: 12px; background: var(--carta); font-size: 1.4rem; font-weight: 600; } .tasti button:hover { border-color: var(--bordo); }
+.foglio .cerca-riga { position: sticky; top: -6px; z-index: 3; align-items: start; margin: 0; padding: 6px 0; background: var(--fondo); }
+.conta { margin: 0 !important; } .conta > li { padding: 8px 12px 8px 16px; } .conta input { flex: none; width: 78px; min-height: 48px; padding: 4px; text-align: center; font-size: 1.25rem; font-weight: 700; } .conta .fatta input { border-color: var(--blu); color: var(--blu); }
+.stecca { flex: none; min-width: 48px; min-height: 48px; padding: 0 8px; border: 1px solid var(--linea); border-radius: var(--r); background: var(--carta-2); font-weight: 640; } .stecca:hover { border-color: var(--bordo); }
+.contale.grande input { min-height: 56px; font-size: 1.5rem; font-weight: 700; } .contale.grande button { min-height: 56px; } .contale.grande input::placeholder { font-weight: 500; }
+.scaffale .cerca { margin-top: 10px; }
+.altro { border-top: 1px solid var(--linea); } .altro summary { min-height: 44px; padding: 11px 0; font-weight: 600; cursor: pointer; } .altro[open] { display: grid; gap: 14px; } .altro .fianco { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; font-size: .92rem; }
 
 /* ---------- cassa ---------- */
 .tondo.grande { width: 48px; height: 48px; min-height: 0; padding: 0; }
@@ -241,8 +243,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 16px 28px; }
 .resto { display: none; flex-wrap: wrap; gap: 6px; align-items: center; } .conto.aperto .resto { display: flex; } .resto button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--linea); border-radius: 9px; background: var(--carta); font-weight: 600; } .resto button[aria-pressed=true] { background: var(--blu-tenue); border-color: var(--blu); } .resto p { width: 100%; font-size: 1.1rem; }
 .oggi { display: none; min-height: 40px; border: 0; background: none; color: var(--tenue); text-decoration: underline; text-underline-offset: 3px; } .conto.aperto .oggi { display: block; }
 
-/* ---------- conferme, andamento, impostazioni ---------- */
-.conferma { display: grid; gap: 14px; max-width: 560px; margin: 22px auto 0; } .conferma h2 { font-size: 1.7rem; }
+/* ---------- scelte, andamento, impostazioni ---------- */
 .scelte { display: grid; gap: 8px; } .scelte button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 16px; border: 1px solid var(--bordo); border-radius: 12px; background: var(--carta); text-align: left; } .scelte button:hover { border-color: var(--blu); background: var(--blu-tenue); } .scelte b, .scelte .sotto { display: block; }
 .andamento { display: grid; gap: 14px; align-items: start; } .andamento .testa { margin: 0; } .andamento > * { min-width: 0; }
 .numeri { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .numeri p { display: grid; align-content: start; padding: 14px 16px; border-radius: 14px; background: var(--carta); box-shadow: var(--ombra); } .numeri span { font-size: .88rem; color: var(--tenue); } .numeri b { font-size: 1.7rem; line-height: 1.2; font-weight: 740; font-stretch: 110%; }
@@ -294,7 +295,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 16px 28px; }
   .nota, .cassa { display: grid; grid-template-columns: minmax(0, 1fr) 312px; gap: 28px; align-items: start; padding-bottom: 0; }
   .riepilogo, .conto { position: sticky; top: 22px; inset-inline: auto; bottom: auto; border: 0; border-radius: 16px; box-shadow: var(--ombra); }
   .riepilogo { grid-template-columns: 1fr; gap: 16px; padding: 18px; } .riepilogo .totali { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .riepilogo .totali p:first-child { grid-column: 1 / -1; } .riepilogo .totali p:first-child b { font-size: 3rem; line-height: 1; } .totali b { font-size: 1.35rem; }
-  .azione .regola { display: none; } .azione .pieno { flex: 1; } .azione .pieno.grande { min-height: 52px; } .regolazioni, .regolazioni.aperte { display: grid; padding: 16px 0 0; border-top: 1px solid var(--linea); max-height: none; } .regolazioni .segmenti button { padding: 6px 8px; font-size: .9rem; }
+  .azione { flex-wrap: wrap; } .azione .regola { width: 100%; } .azione .regola span { display: inline; } .azione .pieno { flex: 1 0 100%; } .azione .pieno.grande { min-height: 52px; } .regolazioni, .regolazioni.aperte { display: grid; padding: 0; max-height: none; } .regolazioni:not(.aperte) fieldset { display: none; } .regolazioni .segmenti button { padding: 6px 8px; font-size: .9rem; }
   .conto { max-height: calc(100dvh - 44px); grid-template-rows: auto minmax(120px, 1fr) auto auto auto; padding: 16px; } .maniglia { pointer-events: none; } .maniglia b { font-size: 2.300rem; line-height: 1; } .righe-conto { display: block; max-height: none; } .resto { display: flex; } .oggi { display: block; }
   .righe-conto > div { grid-template-columns: 1fr auto; } .righe-conto > div > .prezzo { display: none; }
   .tasti-cassa { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); }

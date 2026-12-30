@@ -63,6 +63,15 @@ export interface Stima {
   andamento: number | null;
 }
 
+/** Quante ne ordini di solito a settimana: finché mancano le vendite è l'indizio migliore, e non lo devi scrivere tu. */
+function ordinato(n: Negozio, id: string): number | null {
+  const arrivate = [...n.ordini.values()].filter((o) => o.tipo === 'R' && o.arrivato).sort((a, b) => a.t - b.t);
+  const da = arrivate.findIndex((o) => o.r.some(([p]) => p === id));
+  if (da < 0) return null;
+  const ultime = arrivate.slice(da).slice(-4);
+  return ultime.reduce((s, o) => s + (o.r.find(([p]) => p === id)?.[1] ?? 0), 0) / ultime.length;
+}
+
 export function stima(n: Negozio, p: Prodotto, r: Ritmo, ora: number): Stima {
   const oggi = giornoDi(ora), buchi = n.mancate.get(p.id) ?? [];
   const nascita = Math.min(...[...(n.venduto.get(p.id)?.keys() ?? []), ...(n.stimato.get(p.id)?.keys() ?? []), giornoDi(n.quantita(p.id).dal ?? ora)]);
@@ -89,8 +98,9 @@ export function stima(n: Negozio, p: Prodotto, r: Ritmo, ora: number): Stima {
     oss.push([q, e]);
     if (eta <= 14) { vicino += q; espV += e; } else if (eta <= 56) { lontano += q; espL += e; }
   }
-  // Partenza: quanto dichiari di vendere, altrimenti molto poco. Pesa pochi giorni, poi vincono i dati.
-  const aperti = Math.max(1, 7 - n.imp.chiuso.length), k = p.tipica !== undefined ? 6 : 1.5, m0 = p.tipica !== undefined ? p.tipica / aperti : 0.15;
+  // Partenza: quanto ordini di solito, altrimenti molto poco. Pesa pochi giorni, poi vincono i dati.
+  const solito = giorni < 14 ? ordinato(n, p.id) : null, aperti = Math.max(1, 7 - n.imp.chiuso.length);
+  const k = solito !== null ? 4 : 1.5, m0 = solito !== null ? solito / aperti : 0.15;
   const media = (m0 * k + vend) / (k + esp);
   let q2 = 0, att = 0;
   for (const [q, e] of oss) { const mu = media * e; if (mu > 0.01) { q2 += (q - mu) ** 2 / mu; att++; } }
@@ -196,7 +206,7 @@ export function calcolaNota(n: Negozio, tipo: TipoNota, ora: number, opz: Opzion
     const scorta = z * Math.sqrt(s.salti * previste + s.incerta * copertura * copertura + (g.nota ? 0 : 1));
     const serve = previste + scorta - resta - dopo;
     // Un collo in più solo se serve davvero: per un pacchetto mancante su dieci non si apre una stecca.
-    const cieca = !g.nota && p.tipica === undefined && !n.venduto.get(p.id)?.size;
+    const cieca = !g.nota && !n.venduto.get(p.id)?.size && ordinato(n, p.id) === null;
     const consiglio = cieca || s.media < 0.02 || serve <= 0 ? 0 : Math.max(0, Math.ceil(serve / p.collo - 0.12));
     const ritocco = ritocchi?.get(p.id), v = cieca ? [] : vuoti(reale, s.media, r, ora, arrivi, fattore);
     righe.push({
@@ -227,7 +237,7 @@ export function calcolaNota(n: Negozio, tipo: TipoNota, ora: number, opz: Opzion
     if (x.cieca) {
       x.segnali = ['conta', ...(p.logista ? [] : ['fuori' as const])];
       x.kg = (x.colli * p.collo * p.peso) / 1000; x.costo = x.colli * costoCollo(x);
-      x.motivo = 'Mai contata e mai venduta qui: contala, oppure dimmi quante ne vendi, e ti dico quanto ordinare.';
+      x.motivo = 'Mai contata: contala e ti dico quanto ordinare.';
       continue;
     }
     const conf = x.colli * p.collo, arrivi = new Map<number, number>();
@@ -247,7 +257,7 @@ export function calcolaNota(n: Negozio, tipo: TipoNota, ora: number, opz: Opzion
     if (x.arrivo > 0) su.push('arrivo');
     if (!p.logista) su.push('fuori');
     x.segnali = su;
-    x.daGuardare = su.includes('conta') && (vende || x.giac < 0 || p.tipica !== undefined) || su.includes('diverso') || (su.includes('pochi') && x.consiglio > 1);
+    x.daGuardare = su.includes('conta') && (vende || x.giac < 0) || su.includes('diverso') || (su.includes('pochi') && x.consiglio > 1);
     x.motivo = motivo(x, f, oggi, solito);
   }
   const urg = (x: Riga) => (x.daGuardare ? 0 : 1) * 1e15 + (x.finisce ?? 9e14);

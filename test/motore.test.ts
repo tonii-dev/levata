@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { daIso, finestra, giornoDi, iso, istante, scadenza, settimana } from '../src/calendario';
 import { caso, negozioDemo, poisson } from '../src/demo';
-import { cerca, daVoce, idDi, indice, type Voce } from '../src/listino';
+import { cerca, codiciABarre, daVoce, idDi, indice, type Voce } from '../src/listino';
 import { Negozio, PREDEFINITE, type Corpo, type Evento } from '../src/negozio';
 import { calcolaNota, perLogista, ritmo, stima } from '../src/nota';
 
@@ -137,8 +137,9 @@ describe('nota', () => {
   });
   it('ciò che Logista non distribuisce resta fuori dal file', () => {
     const veo = voci.find((v) => v[1].startsWith('Veo Sticks'))!;
-    const n = new Negozio([prodotto(veo[0], { tipica: 20 }), prodotto('395', { tipica: 20 }), ev(istante(g0, 7), { k: 'conta', p: idDi(veo[0]), q: 0 }), ev(istante(g0, 7), { k: 'conta', p: A, q: 0 })]);
-    const r = perLogista(calcolaNota(n, 'R', istante(g0 + 1, 9)));
+    const ora = istante(g0 + 1, 9), nota = calcolaNota(new Negozio(), 'R', ora).chiave;
+    const n = new Negozio([prodotto(veo[0]), prodotto('395'), ...[idDi(veo[0]), A].map((p) => ev(istante(g0, 7), { k: 'ritocco', nota, p, q: 2 }))]);
+    const r = perLogista(calcolaNota(n, 'R', ora));
     expect(r.file.map((x) => x.p.aams)).toEqual(['395']);
     expect(r.aParte.map((x) => x.p.aams)).toEqual([veo[0]]);
   });
@@ -152,6 +153,19 @@ describe('listino', () => {
     expect(voci.every((v) => v[1] && v[3] > 0 && v[4] > 0)).toBe(true);
     expect(voci.filter((v) => v[2] === 'S').every((v) => v[4] === 20)).toBe(true);
     expect(codici.get('395')![3]).toBe(680);
+  });
+  it('codici a barre: cifra di controllo giusta e nessuno su due prodotti', () => {
+    const tutti = voci.flatMap((v) => [...(v[7]?.split(' ') ?? []), ...(v[8]?.split(' ') ?? [])]).filter(Boolean);
+    const giusto = (c: string) => { const d = [...c].map(Number), k = d.pop()!; return (10 - (d.reverse().reduce((s, x, i) => s + x * (i % 2 ? 1 : 3), 0) % 10)) % 10 === k; };
+    expect(tutti.filter((c) => !/^(\d{8}|\d{12,13})$/.test(c) || !giusto(c))).toEqual([]);
+    expect(new Set(tutti).size).toBe(tutti.length);
+    expect(voci.filter((v) => v[7]).length).toBeGreaterThanOrEqual(400);
+  });
+  it('riconosce pacchetto e stecca', () => {
+    const m = codiciABarre(voci);
+    expect([m.get('80926962')!.v[1], m.get('80926962')!.stecca]).toEqual(['MS Bionde', false]);
+    expect([m.get('5410706223156')!.v[1], m.get('5410706223156')!.stecca]).toEqual(['Marlboro Rosse', true]);
+    expect(m.get('123')).toBeUndefined();
   });
   it.each([['marlboro rosse', '395'], ['marlboro rosse morbide', '396'], ['ms dure', '177'], ["ms dure 100's", '60'], ['camel gialle', '264'], ['winston blu', '338'],
     ['lucky strike rosse', '451'], ['chesterfield blu 100', '3114'], ['diana slim', '913'], ['toscanello', '410'], ['tabacco marlboro', '3494'], ['395', '395']])('«%s»', (q, c) => {

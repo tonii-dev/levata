@@ -12,7 +12,7 @@ export const TIPI: Record<Tipo, string> = {
 export interface Prodotto {
   id: string;
   nome: string;
-  /** come lo chiami tu al banco: serve alla ricerca */
+  /** il nome che aveva nel vecchio elenco: serve solo alla ricerca */
   alias?: string;
   aams?: string;
   tipo: Tipo;
@@ -22,11 +22,12 @@ export interface Prodotto {
   peso: number;
   formato: string;
   logista: boolean;
+  /** codici abbinati a mano: quelli noti stanno già nel listino */
   barcode: string[];
   /** confezioni per stecca o collo: si ordina a multipli di questo */
   collo: number;
-  /** confezioni che vendi di solito in una settimana: aiuta finché mancano i dati */
-  tipica?: number;
+  /** data del listino ADM da cui vengono prezzo e nome */
+  listino?: string;
   /** costo in centesimi, solo per gli articoli non di monopolio */
   costo?: number;
   attivo: boolean;

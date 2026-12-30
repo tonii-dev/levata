@@ -35,7 +35,7 @@ export function negozioDemo(voci: Map<string, Voce>, ora: number, giorni = 91): 
 
   const t0 = istante(da, 6, 30), prod = VENDE.filter(([c]) => voci.has(c));
   metti(t0, { k: 'impostazioni', c: { ...PREDEFINITE, nome: 'Tabacchi Demo', pronto: true } });
-  prod.forEach(([c], i) => metti(t0 + i, { k: 'prodotto', p: idDi(c), c: { ...daVoce(voci.get(c)!), barcode: [`2900000${String(i).padStart(3, '0')}00`] } }));
+  prod.forEach(([c], i) => metti(t0 + i, { k: 'prodotto', p: idDi(c), c: daVoce(voci.get(c)!) }));
   metti(t0 + 80, { k: 'prodotto', p: 'x-accendino', c: { nome: 'Accendino Clipper', tipo: 'X', prezzo: 150, costo: 70, barcode: ['290000090000'], collo: 1, attivo: true } });
   metti(t0 + 81, { k: 'prodotto', p: 'x-cartine', c: { nome: 'Cartine lunghe', tipo: 'X', prezzo: 120, costo: 55, barcode: ['290000090100'], collo: 1, attivo: true } });
   metti(t0 + 82, { k: 'prodotto', p: 'x-filtri', c: { nome: 'Filtri slim', tipo: 'X', prezzo: 130, costo: 60, barcode: ['290000090200'], collo: 1, attivo: true } });

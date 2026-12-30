@@ -35,7 +35,15 @@ describe('prodotti di cui non si sa niente', () => {
   const riga = (...c: Corpo[]) => calcolaNota(new Negozio(ev({ k: 'prodotto', p: 'a1', c: { ...p, barcode: [] } }, ...c)), 'R', ora).righe[0]!;
   it('mai contata e mai venduta: nessuna proposta', () => { const x = riga(); expect([x.cieca, x.colli, x.costo, x.daGuardare]).toEqual([true, 0, 0, false]); });
   it('una quantità scritta a mano resta e si paga', () => { const x = riga({ k: 'ritocco', nota: calcolaNota(new Negozio(), 'R', ora).chiave, p: 'a1', q: 2 }); expect([x.colli, x.costo, x.kg]).toEqual([2, 10800, 0.4]); });
-  it('basta dire quante ne vendi per avere un consiglio', () => { const x = riga({ k: 'prodotto', p: 'a1', c: { tipica: 30 } }); expect(x.cieca).toBe(false); expect(x.colli).toBeGreaterThanOrEqual(3); });
+  it('dopo la prima nota impara da quel che hai ordinato, senza chiedere niente', () => {
+    const g = giornoDi(ora), ordine: Corpo = { k: 'ordine', tipo: 'R', consegna: g - 2, successiva: g + 5, r: [['a1', 30]] };
+    const viaggio = riga(ordine);
+    expect(viaggio.colli).toBe(0); // finché non è arrivata non conta: non deve raddoppiare la nota appena mandata
+    const x = riga(ordine, { k: 'arrivo', rif: 'n1', r: [['a1', 30]] }, { k: 'conta', p: 'a1', q: 3 });
+    expect(x.cieca).toBe(false);
+    expect(x.colli).toBeGreaterThanOrEqual(3);
+    expect(x.colli).toBeLessThanOrEqual(6);
+  });
 });
 
 describe('periodi senza merce', () => {

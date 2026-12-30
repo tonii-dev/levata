@@ -2,9 +2,10 @@ import { computed, signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { giornoDi } from '../calendario';
 import { TIPI, type Prodotto, type Tipo } from '../negozio';
-import { abbinaBarcode, adesso, adotta, attivi, dici, negozio, popolari, registra } from '../stato';
+import { adesso, adotta, attivi, dici, negozio, popolari, registra, riconosci } from '../stato';
 import { bip } from '../scanner';
 import { CercaProdotto, euro, Foglio, Fotocamera, Icona, Passo, useScanner, Vuoto } from './comuni';
+import { Nuovo } from './Nuovo';
 
 /** Lo scontrino aperto resta anche cambiando pagina. */
 const carrello = signal<Map<string, number>>(new Map());
@@ -29,8 +30,8 @@ function incassa(pag: 'c' | 'e') {
 }
 
 export function letto(codice: string) {
-  const id = negozio.value.perBarcode.get(codice);
-  if (id) metti(id); else { bip(false); nuovo.value = codice; }
+  const x = riconosci(codice);
+  if (x) metti(x.id, x.q); else { bip(false); nuovo.value = codice; }
 }
 
 export function Cassa() {
@@ -47,7 +48,7 @@ export function Cassa() {
           <button type="button" class="tondo grande" onClick={() => scatta(true)} aria-label="Leggi con la fotocamera"><Icona n="foto" /></button></div>
         <div class="filtri">{(['tutti', ...tipi] as const).map((t) => <button key={t} type="button" aria-pressed={t === tipo} onClick={() => filtra(t)}>{t === 'tutti' ? 'Più venduti' : TIPI[t]}</button>)}</div>
         {tasti.length ? <div class="tasti-cassa">{tasti.map((p) => <Tasto key={p.id} p={p} />)}</div>
-          : <Vuoto titolo="Ancora nessun prodotto"><p>Cerca qui sopra: trovi tutto il listino ADM con i prezzi. Oppure passa un codice allo scanner.</p></Vuoto>}
+          : <Vuoto titolo="Ancora nessun prodotto"><p>Passa un pacchetto allo scanner: nome e prezzo ci sono già. Oppure cercalo qui sopra.</p></Vuoto>}
       </section>
       <aside class={`conto${conto ? ' aperto' : ''}`}>
         <button type="button" class="maniglia" aria-expanded={conto} onClick={() => apri(!conto)}><span>{pezzi.value ? `${pezzi.value} ${pezzi.value === 1 ? 'pezzo' : 'pezzi'}` : 'Scontrino vuoto'}</span><b>{euro(totale.value)}</b></button>
@@ -60,7 +61,7 @@ export function Cassa() {
         <button type="button" class="oggi" onClick={() => vedi(true)}>Oggi {euro(g?.incasso ?? 0)} · {g?.scontrini === 1 ? 'uno scontrino' : `${g?.scontrini ?? 0} scontrini`}</button>
       </aside>
       {foto && <Fotocamera continua chiudi={() => scatta(false)} />}
-      {nuovo.value && <Nuovo codice={nuovo.value} />}
+      {nuovo.value && <Nuovo codice={nuovo.value} chiudi={() => { nuovo.value = null; }} fatto={metti} />}
       {ultimi && <Ultimi chiudi={() => vedi(false)} />}
     </div>
   );
@@ -78,20 +79,6 @@ function Resto() {
   return <div class="resto"><span class="sotto">Ti danno</span>{tagli.map((x) => <button key={x} type="button" aria-pressed={dato === x} onClick={() => metti(dato === x ? 0 : x)}>{x / 100} €</button>)}{dato > t && <p>Resto <b>{euro(dato - t)}</b></p>}</div>;
 }
 
-/** Codice mai visto: si sceglie una volta dal listino e da lì in poi lo riconosce. */
-function Nuovo({ codice }: { codice: string }) {
-  const [altro, apri] = useState(false), [nome, m1] = useState(''), [prezzo, m2] = useState(''), chiudi = () => { nuovo.value = null; };
-  const cent = Math.round(+prezzo.replace(',', '.') * 100);
-  return (
-    <Foglio titolo="Codice nuovo: che prodotto è?" chiudi={chiudi}>
-      <p>Il codice <b>{codice}</b> non è ancora abbinato. Sceglilo una volta sola: prezzo e codice AAMS arrivano dal listino.</p>
-      <CercaProdotto autofocus scegli={(s) => { const id = 'mio' in s ? s.mio.id : adotta(s.voce, { barcode: [codice] }); if ('mio' in s) abbinaBarcode(id, codice); chiudi(); metti(id); }} />
-      {!altro ? <button type="button" class="regola" onClick={() => apri(true)}>Non è un tabacco: crea un articolo</button>
-        : <form class="modulo" onSubmit={(e) => { e.preventDefault(); if (!nome.trim() || !(cent > 0)) return; const id = 'x' + crypto.randomUUID().slice(0, 8); registra({ k: 'prodotto', p: id, c: { nome: nome.trim(), tipo: 'X', prezzo: cent, barcode: [codice], collo: 1, attivo: true } }); chiudi(); metti(id); }}>
-          <label>Nome<input required value={nome} onInput={(e) => m1(e.currentTarget.value)} /></label><label>Prezzo<input required inputMode="decimal" value={prezzo} onInput={(e) => m2(e.currentTarget.value)} placeholder="1,50" /></label><button type="submit" class="pieno">Crea e aggiungi</button></form>}
-    </Foglio>
-  );
-}
 
 function Ultimi({ chiudi }: { chiudi: () => void }) {
   const neg = negozio.value, oggi = giornoDi(adesso.value), v = neg.vendite.filter((x) => giornoDi(x.t) === oggi).reverse(), g = neg.giornate.get(oggi);

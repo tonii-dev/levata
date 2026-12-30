@@ -1,9 +1,9 @@
 /** Stato dell'app: un solo negozio in memoria, ridisegnato a ogni evento. */
-import { batch, computed, signal } from '@preact/signals';
+import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import * as archivio from './archivio';
 import { finestra, type TipoNota } from './calendario';
 import { negozioDemo } from './demo';
-import { caricaListino, idDi, daVoce, indice, type Listino, type Voce } from './listino';
+import { caricaListino, colloTipico, idDi, daVoce, indice, type Listino, type Voce } from './listino';
 import { Negozio, type Corpo, type Evento, type Prodotto } from './negozio';
 import { calcolaNota, type Opzioni } from './nota';
 
@@ -65,7 +65,7 @@ export async function apriNegozio() {
     corrente = new Negozio(await archivio.leggiTutto());
     navigator.storage?.persist?.().catch(() => {});
     localStorage.setItem('levata-modo', 'negozio');
-    batch(() => { modo.value = 'negozio'; daConfermare.value = JSON.parse(localStorage.getItem(CONFERME) ?? '[]'); tocca(); });
+    batch(() => { modo.value = 'negozio'; daConfermare.value = JSON.parse(localStorage.getItem(CONFERME) ?? '[]'); bozza.value = JSON.parse(localStorage.getItem(BOZZA) ?? '{}'); tocca(); });
   } catch (e) {
     console.error(e);
     errore.value = 'Questo browser non permette di salvare i dati (navigazione in incognito?). Prova con una finestra normale.';
@@ -77,7 +77,7 @@ export async function apriDemo() {
   const l = await caricaListino();
   disp = 'demo';
   corrente = new Negozio(negozioDemo(l.perCodice, Date.now()));
-  batch(() => { modo.value = 'demo'; daConfermare.value = []; tocca(); });
+  batch(() => { modo.value = 'demo'; daConfermare.value = []; bozza.value = {}; tocca(); });
 }
 export function esci() {
   localStorage.removeItem('levata-modo');
@@ -96,7 +96,7 @@ export function dici(testo: string, azione?: { nome: string; fai: () => void }, 
 const minuto = computed(() => Math.floor(adesso.value / 60_000));
 export const attivi = computed(() => negozio.value.attivi().sort((a, b) => a.nome.localeCompare(b.nome)));
 export const elencoMiei = computed(() => attivi.value.map((p) => ({ v: p, i: indice(p), peso: 2 })));
-export const elencoListino = computed(() => (listino.value?.voci ?? []).map((v) => ({ v, i: indice({ nome: v[1], tipo: v[2], formato: v[5], aams: v[0] }), peso: v[2] === 'S' || v[2] === 'R' || v[2] === 'T' ? 0.6 : 0 })));
+export const elencoListino = computed(() => (listino.value?.voci ?? []).map((v) => ({ v, i: indice({ nome: v[1], tipo: v[2], formato: v[5], aams: v[0], barcode: v[7]?.split(' ') }), peso: v[2] === 'S' || v[2] === 'R' || v[2] === 'T' ? 0.6 : 0 })));
 
 /** Quanto si vende di recente ogni prodotto: ordina i tasti della cassa. */
 export const popolari = computed(() => {
@@ -117,17 +117,12 @@ export const opzioni = signal<Opzioni>({});
 export const nota = computed(() => { minuto.value; return calcolaNota(negozio.value, tipoNota.value, adesso.peek(), opzioni.value); });
 export const finestraDi = (t: TipoNota) => finestra(negozio.value.imp, t, adesso.value);
 
-/** Prodotti il cui prezzo non coincide più con l'ultimo listino ADM. */
-export const prezziCambiati = computed(() => {
-  const l = listino.value;
-  return !l ? [] : attivi.value.flatMap((p) => { const v = p.aams && l.perCodice.get(p.aams); return v && v[3] !== p.prezzo ? [{ p, nuovo: v[3] }] : []; });
-});
-
 // ---------- azioni comuni ----------
+const nuovoDa = (v: Voce) => ({ ...daVoce(v), listino: listino.peek()?.date[v[2]] });
 /** Mette tra «i miei» un prodotto del listino e ne restituisce l'id. */
 export function adotta(v: Voce, extra: Partial<Prodotto> = {}): string {
   const id = idDi(v[0]), c = corrente.prodotti.get(id);
-  if (!c) registra({ k: 'prodotto', p: id, c: { ...daVoce(v), ...extra } });
+  if (!c) registra({ k: 'prodotto', p: id, c: { ...nuovoDa(v), ...extra } });
   else if (!c.attivo || Object.keys(extra).length) {
     const barcode = extra.barcode ? [...new Set([...c.barcode, ...extra.barcode])] : c.barcode;
     registra({ k: 'prodotto', p: id, c: { ...extra, barcode, attivo: true } });
@@ -139,11 +134,79 @@ export function abbinaBarcode(id: string, codice: string) {
   if (p && !p.barcode.includes(codice)) registra({ k: 'prodotto', p: id, c: { barcode: [...p.barcode, codice] } });
 }
 
+/** Di che prodotto è un codice letto, e quante confezioni vale: una, o la stecca intera. Vince l'abbinamento fatto da te. */
+export function identifica(codice: string): { id: string; voce?: Voce; q: number } | null {
+  const mio = corrente.perBarcode.get(codice);
+  if (mio) return { id: mio, q: 1 };
+  const x = listino.peek()?.perBarre.get(codice) ?? listino.peek()?.perBarre.get(codice.replace(/^0+/, ''));
+  if (!x) return null;
+  const id = idDi(x.v[0]);
+  return { id, voce: x.v, q: x.stecca ? corrente.prodotti.get(id)?.collo ?? colloTipico(x.v) : 1 };
+}
+/** Come `identifica`, ma se il prodotto non è ancora tra i miei ce lo mette: non c'è niente da compilare. */
+export function riconosci(codice: string): { id: string; q: number } | null {
+  const x = identifica(codice);
+  if (!x) return null;
+  if (x.voce) adotta(x.voce);
+  else if (!corrente.prodotti.get(x.id)?.attivo) registra({ k: 'prodotto', p: x.id, c: { attivo: true } });
+  return x;
+}
+
+// ---------- conta dello scaffale ----------
+/** Numeri già scritti e non ancora salvati: restano anche se chiudi a metà. */
+const BOZZA = 'levata-conta';
+export const bozza = signal<Record<string, { q: number; t: number }>>({});
+export function scriviBozza(id: string, q: number | null) {
+  const { [id]: _, ...resto } = bozza.value;
+  bozza.value = q === null ? resto : { ...resto, [id]: { q, t: Date.now() } };
+  if (modo.value === 'negozio') localStorage.setItem(BOZZA, JSON.stringify(bozza.value));
+}
+/** Salva tutti i numeri insieme. Quel che si è venduto mentre contavi viene tolto. */
+export function salvaConta(): number {
+  const corpi: Corpo[] = [], voci = Object.entries(bozza.value);
+  for (const [id] of voci) {
+    const c = corrente.prodotti.get(id), v = listino.peek()?.perCodice.get(id.slice(1));
+    if (!c && v) corpi.push({ k: 'prodotto', p: id, c: nuovoDa(v) });
+    else if (c && !c.attivo) corpi.push({ k: 'prodotto', p: id, c: { attivo: true } });
+  }
+  for (const [id, { q, t }] of voci) {
+    let vendute = 0;
+    for (let i = corrente.vendite.length - 1; i >= 0 && corrente.vendite[i]!.t > t; i--) for (const [p, n] of corrente.vendite[i]!.r) if (p === id) vendute += n;
+    corpi.push({ k: 'conta', p: id, q: Math.max(0, q - vendute) });
+  }
+  if (corpi.length) registra(...corpi);
+  bozza.value = {};
+  localStorage.removeItem(BOZZA);
+  return voci.length;
+}
+
 export interface DaConfermare { barcode: string; nome: string; candidati: string[] }
 const CONFERME = 'levata-da-confermare';
 export const daConfermare = signal<DaConfermare[]>([]);
 /** La demo non tocca l'elenco del negozio vero. */
 export function impostaConferme(x: DaConfermare[]) { daConfermare.value = x; if (modo.value === 'negozio') localStorage.setItem(CONFERME, JSON.stringify(x)); }
+
+/**
+ * Tiene da soli in pari prezzi, nomi e multipli con il listino ADM. Si fida solo di un listino più recente di quello
+ * già usato: un dispositivo rimasto indietro non può rimettere i prezzi vecchi.
+ */
+function allinea(l: Listino) {
+  const corpi: Corpo[] = [], prezzi: string[] = [];
+  for (const p of corrente.attivi()) {
+    const v = p.aams ? l.perCodice.get(p.aams) : undefined, data = v && l.date[v[2]];
+    if (!v || !data || (p.listino ?? '') >= data) continue;
+    const d = daVoce(v), collo = p.listino ? p.collo : d.collo;
+    if (d.prezzo === p.prezzo && d.nome === p.nome && d.peso === p.peso && d.logista === p.logista && collo === p.collo) continue;
+    if (d.prezzo !== p.prezzo) prezzi.push(d.nome);
+    corpi.push({ k: 'prodotto', p: p.id, c: { nome: d.nome, prezzo: d.prezzo, peso: d.peso, formato: d.formato, logista: d.logista, collo, listino: data } });
+  }
+  if (corpi.length) registra(...corpi);
+  if (prezzi.length) dici(prezzi.length === 1 ? `Nuovo prezzo ADM per ${prezzi[0]}: già aggiornato.` : `${prezzi.length} prezzi aggiornati dal listino ADM.`);
+  // Codici che prima chiedevano una conferma e adesso sono noti.
+  const resta = daConfermare.value.filter((x) => { const k = l.perBarre.get(x.barcode); if (k && !k.stecca) adotta(k.v, { alias: x.nome }); return !k; });
+  if (resta.length < daConfermare.value.length) impostaConferme(resta);
+}
+effect(() => { const l = listino.value; if (modo.value === 'negozio' && l) untracked(() => allinea(l)); });
 
 export async function avvia() {
   const demo = async () => { location.hash = '/nota'; await apriDemo(); };
