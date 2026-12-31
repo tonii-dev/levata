@@ -3,10 +3,12 @@ import '@fontsource-variable/sofia-sans/wght.css';
 import '@fontsource-variable/sofia-sans-extra-condensed/wght.css';
 import './stile.css';
 import { aggiornaListino, avvia, dici } from './stato';
+import { avviaNuvola } from './nuvola';
 import { App } from './ui/App';
 
 render(<App />, document.getElementById('app')!);
 void avvia();
+avviaNuvola();
 
 // L'app si apre anche senza internet; le versioni nuove si installano da sole alla riapertura.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -40,19 +40,20 @@ I dati del negozio restano sul dispositivo, e questa repository non ne contiene.
 
 Con il collegamento i prodotti passati allo scanner del PC compaiono subito sul touch in cassa, con totale e resto. Contanti o Carta si toccano da uno schermo qualsiasi: il conto si chiude su tutti, e la vendita è una sola. Se manca internet Levata avvisa, e si incassa dallo schermo dove si sono passati i prodotti.
 
-Serve un account Google. Meglio uno del negozio, non quello personale: resta aperto sul browser della cassa, dove lo usano tutti.
+Serve un progetto Firebase con un **Realtime Database**: basta il piano gratuito, e può essere anche un progetto che usi già per altro. Levata scrive solo nel nodo `levata` e non tocca il resto.
 
-1. Su [console.firebase.google.com](https://console.firebase.google.com) crea un progetto. Google Analytics non serve. Il piano gratuito Spark basta: comprende ogni giorno 50.000 letture e 20.000 scritture, e una tabaccheria con 400 clienti al giorno ne usa poche migliaia.
-2. **Databases & Storage → Firestore → Create database**. Scegli l'edizione Standard, come luogo `europe-west8` (Milano), che poi non si può più cambiare, e la modalità produzione.
-3. Nella scheda **Rules** di Firestore cancella quel che c'è, incolla [`firestore.rules`](firestore.rules) e pubblica.
-4. **Security → Authentication → Sign-in method**: attiva **Google** e salva.
-5. Sempre in Authentication, **Settings → Authorized domains**: aggiungi il dominio dell'app (`tonii-dev.github.io`), senza `https://`.
-6. Nella pagina iniziale del progetto tocca l'icona web `</>`, dai un nome all'app e registrala. Compare `firebaseConfig`: i valori `apiKey`, `authDomain`, `projectId` e `appId` vanno in `PROGETTO`, dentro [`src/firebase.config.ts`](src/firebase.config.ts). Non sono segreti: a proteggere i dati sono le regole del punto 3.
-7. Appena l'app è ripubblicata, entra con Google dal PC del banco: **il primo che entra diventa il titolare**. I dati che ha già vengono caricati. Poi entra dal touch con lo stesso account.
+1. Sul PC apri **Impostazioni → Collega altri dispositivi** e scrivi il nome del progetto. Compare un codice.
+2. Sul touch apri Levata, tocca **Ho un codice** e scrivi progetto e codice. Uguale per telefono e altri PC.
 
-Altre persone si autorizzano da **Impostazioni → Dispositivi e accesso**. Lì si sceglie anche, dispositivo per dispositivo, se la cassa mostra il conto comune o uno suo: sul telefono conviene uno suo.
+Il codice è la chiave del negozio. Tutto quel che parte dai dispositivi è cifrato con quello (XChaCha20-Poly1305), quindi nel database non si legge niente, nemmeno se è aperto a tutti. Dallo solo a chi lavora in negozio: chi ce l'ha vede e cambia ogni cosa, e per toglierlo a qualcuno bisogna farne uno nuovo. Lo ritrovi nelle impostazioni di ogni dispositivo collegato.
 
-Prima di collegare un dispositivo su cui si sono fatte prove, cancella dal browser i dati del sito: altrimenti le vendite di prova finiscono nel negozio vero.
+Se il database è aperto, un estraneo può comunque cancellare la copia in rete. I dispositivi hanno tutto e la rimandano da soli. Per un progetto nuovo queste regole evitano anche questo, perché senza codice non si trova la stanza del negozio:
+
+```json
+{ "rules": { "levata": { "$stanza": { ".read": true, ".write": true } } } }
+```
+
+Nelle impostazioni si sceglie anche, dispositivo per dispositivo, se la cassa mostra il conto comune o uno suo: sul telefono conviene uno suo.
 
 ## Per chi sviluppa
 
@@ -65,11 +66,11 @@ npm run build
 
 - `src/negozio.ts`: ogni gesto è un evento immutabile; giacenze e vendite si ricavano dagli eventi.
 - `src/nota.ts`: il calcolo della nota. `src/calendario.ts`: scadenze e feste.
-- `src/nuvola.ts`: ogni dispositivo scrive solo i propri eventi, quindi due casse non si sovrascrivono mai.
+- `src/nuvola.ts`: ogni dispositivo scrive solo i propri eventi, quindi due casse non si sovrascrivono mai. `src/legame.ts` trova il database e il negozio, `src/cifra.ts` chiude quel che parte.
 - `src/conto.ts`: il conto aperto, condiviso tra gli schermi. È un insieme di gesti: chi incassa cancella solo quelli che ha visto, quindi un pacchetto passato in quell'istante resta nel conto dopo.
 - `strumenti/listino.py`: rigenera `public/listino.json` dai PDF pubblicati da ADM e Logista (`python strumenti/listino.py`). Lo fa da solo ogni mattina `.github/workflows/listino.yml`: se i prezzi sono cambiati li salva e ripubblica l'app, se qualcosa non torna si ferma e resta il listino di prima.
 - `strumenti/codici.csv`: i codici a barre, che ADM non pubblica. In parte vengono da [miikaron/sigarette](https://github.com/miikaron/sigarette) (licenza MIT, Copyright (c) 2023 Angelo). Per aggiungerne uno basta una riga.
-- `test/regole.mjs`: prova le regole di accesso sull'emulatore Firebase. `npx vite --mode emulatore` apre l'app su quell'emulatore, mai su un database vero.
+- Per provare il collegamento senza un database vero: emulatore di Firebase (`firebase emulators:start --only database`) e, come nome del progetto, `http://127.0.0.1:9000/?ns=prova`.
 
 Vite, TypeScript, Preact. Prezzi e codici vengono dai listini pubblici dell'Agenzia delle Dogane e dei Monopoli; Levata non è collegata ad ADM né a Logista. Prima di inviare un ordine controlla sempre quantità e scadenze sul portale.
 

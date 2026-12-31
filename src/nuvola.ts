@@ -1,22 +1,19 @@
 /**
- * Collegamento tra dispositivi (Firebase, solo se configurato).
- * Ogni dispositivo scrive soltanto i propri documenti e legge quelli degli altri: niente sovrascritture.
- * Un documento contiene fino a 100 eventi, così anche un anno di vendite si scarica con poche letture.
- * Il conto aperto in cassa è l'unico documento scritto da tutti: vedi conto.ts.
+ * Collegamento tra dispositivi, su un Realtime Database di Firebase. Tutto quel che parte è cifrato: vedi cifra.ts.
+ * Ogni dispositivo scrive solo il proprio registro, a pezzi di 100 eventi, e in «indice» quanti ne ha mandati: gli altri
+ * guardano l'indice e scaricano quel che manca. Se qualcuno svuota il database, ogni dispositivo rimanda il suo.
+ * Il conto aperto in cassa è l'unica cosa scritta da tutti: vedi conto.ts.
  */
 import { computed, effect, signal, untracked } from '@preact/signals';
-import { dispositivo, meta, PEZZO, pezzo, scriviMeta } from './archivio';
-import { azzera, collega, gesti, type Chiuso, type Gesti } from './conto';
-import { CONFIG, EMULATORE } from './firebase.config';
+import { dispositivo, meta, PEZZO, pezzo } from './archivio';
+import { cifra, type Cifra } from './cifra';
+import { azzera, collega, gesti, type Chiuso, type Gesti, type Gesto } from './conto';
+import { legame, posto, ricorda, segno, type Legame } from './legame';
 import type { Evento } from './negozio';
-import { modo, pagina, quandoRegistro, ricevi } from './stato';
+import { modo, negozio, pagina, quandoRegistro, ricevi } from './stato';
 
-export const configurata = CONFIG !== null;
-export const NEGOZIO = 'main';
-export type StatoNuvola = 'spenta' | 'accesso' | 'negato' | 'invio' | 'pari' | 'senza rete';
-export const statoNuvola = signal<StatoNuvola>(configurata ? 'accesso' : 'spenta');
-export const utente = signal<{ uid: string; email: string; nome: string } | null>(null);
-export const soci = signal<{ proprietario: boolean; members: string[] } | null>(null);
+export type StatoNuvola = 'spenta' | 'invio' | 'pari' | 'senza rete' | 'negato';
+export const statoNuvola = signal<StatoNuvola>('spenta');
 
 /** Questo dispositivo mostra in cassa lo stesso conto degli altri: si può spegnere, per esempio sul telefono. */
 const DA_SOLO = 'levata-conto-solo';
@@ -28,139 +25,134 @@ export function condividi(si: boolean) {
   if (!si && comune) azzera(); // il conto comune resta agli altri: tenerne una copia qui lo farebbe incassare due volte
 }
 const confermato = signal<boolean | null>(null);
-/** pari = gli altri schermi vedono questo conto; solo = non ci arriva, e va incassato da qui */
+/** pari = gli altri schermi vedono questo conto; solo = non ci arriva, e va incassato dove si sono passati i prodotti */
 export const passaggio = computed<'spento' | 'pari' | 'solo'>(() => {
-  if (!configurata || !insieme.value) return 'spento';
+  if (!legame.value || !insieme.value) return 'spento';
   if (confermato.value !== null) return confermato.value ? 'pari' : 'solo';
-  return statoNuvola.value === 'senza rete' ? 'solo' : 'spento';
+  return statoNuvola.value === 'senza rete' || statoNuvola.value === 'negato' ? 'solo' : 'spento';
 });
 /** Un conto appena incassato da un altro schermo, mentre qui si guarda la cassa. */
 export const chiusoAltrove = signal<Chiuso | null>(null);
 
-type SDK = Awaited<ReturnType<typeof carica>>;
-let sdk: Promise<SDK> | undefined;
-async function carica() {
-  const [app, auth, fs] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
-  const a = app.initializeApp(CONFIG!), au = auth.getAuth(a), db = fs.getFirestore(a);
-  if (EMULATORE) { auth.connectAuthEmulator(au, 'http://127.0.0.1:9099', { disableWarnings: true }); fs.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
-  return { auth, fs, au, db };
+/** Si chiama una volta sola. Il collegamento vive finché il negozio è aperto: la demo non lo tocca. */
+export function avviaNuvola() {
+  ricorda().then((l) => { if (l) legame.value = l; }, console.warn);
+  effect(() => { const l = legame.value; return l && modo.value === 'negozio' ? untracked(() => segui(l)) : undefined; });
 }
-const prendi = () => (sdk ??= carica());
 
-/** Segue l'accesso; quando c'è un utente abilitato parte la sincronizzazione. */
-export async function osserva(quando: (dentro: boolean) => void) {
-  if (!configurata) return;
-  const { auth, au } = await prendi();
-  let ferma: (() => void) | undefined;
-  auth.onAuthStateChanged(au, async (u) => {
-    ferma?.(); ferma = undefined;
-    utente.value = u ? { uid: u.uid, email: u.email ?? '', nome: u.displayName ?? '' } : null;
-    if (!u) { statoNuvola.value = 'accesso'; quando(false); return; }
-    try { ferma = await sincronizza(u.uid, quando); quando(true); } catch (e) {
-      const negato = (e as { code?: string }).code === 'permission-denied';
-      statoNuvola.value = negato ? 'negato' : 'senza rete';
-      quando(!negato); // senza rete si lavora lo stesso, con i dati sul dispositivo
-      if (!negato) { const riprova = () => { removeEventListener('online', riprova); if (au.currentUser === u) sincronizza(u.uid, quando).then((f) => { ferma = f; }, () => { addEventListener('online', riprova); }); }; addEventListener('online', riprova); ferma = () => removeEventListener('online', riprova); }
+type FB = typeof import('firebase/database');
+interface Stanza { f: FB; db: ReturnType<FB['getDatabase']>; radice: string; c: Cifra; d: string }
+
+function segui(l: Legame): () => void {
+  let vivo = true, ferma: (() => void) | undefined;
+  statoNuvola.value = navigator.onLine ? 'invio' : 'senza rete';
+  const parti = async () => {
+    const [app, f, d] = await Promise.all([import('firebase/app'), import('firebase/database'), dispositivo()]);
+    if (!vivo) return;
+    const db = f.getDatabase(app.getApps().find((x) => x.name === l.stanza) ?? app.initializeApp({ databaseURL: l.url }, l.stanza));
+    f.goOnline(db);
+    const s: Stanza = { f, db, radice: posto(l.stanza), c: cifra(l.chiave), d }, lascia = seguiRegistro(s, l);
+    const conto = effect(() => (insieme.value ? untracked(() => seguiConto(s)) : undefined));
+    ferma = () => { conto(); lascia(); f.goOffline(db); };
+  };
+  // Alla primissima apertura senza rete manca anche il programma per collegarsi: si riprova quando torna.
+  const prova = () => { parti().catch((e) => { console.warn('collegamento', e); if (vivo) { statoNuvola.value = 'senza rete'; addEventListener('online', prova, { once: true }); } }); };
+  prova();
+  return () => { vivo = false; removeEventListener('online', prova); ferma?.(); statoNuvola.value = 'spenta'; };
+}
+
+function seguiRegistro({ f, db, radice, c, d }: Stanza, l: Legame): () => void {
+  const qui = (p: string) => f.ref(db, `${radice}/${p}`);
+  let vivo = true, collegato = false, indice: Record<string, unknown> | null = null, mandati = 0, occupato = false, ancora = false, riprova: ReturnType<typeof setTimeout> | undefined;
+  const avuti = new Map<string, number>();
+  for (const e of negozio.peek().eventi) if (e.d !== d) avuti.set(e.d, Math.max(avuti.get(e.d) ?? 0, e.n + 1));
+  const dopo = () => { clearTimeout(riprova); riprova = setTimeout(() => { riprova = undefined; confronta(); }, 15_000); };
+
+  const manda = async () => {
+    const prossimo = (await meta<number>('prossimo')) ?? 0;
+    while (vivo && collegato && mandati < prossimo) {
+      statoNuvola.value = 'invio';
+      const k = Math.floor(mandati / PEZZO), ev = await pezzo(d, k), n = (ev.at(-1)?.n ?? -1) + 1;
+      if (n <= mandati) break;
+      await f.update(f.ref(db, radice), { [`log/${d}/${k}`]: c.chiudi(ev, `log/${d}/${k}`), [`indice/${d}`]: c.chiudi(n, `indice/${d}`) });
+      mandati = n;
     }
-  });
-}
-export async function entra() {
-  const { auth, au } = await prendi();
-  if (EMULATORE) { // prove locali: ?chi=nome entra come nome@prova.test, senza finestre
-    const chi = new URLSearchParams(location.search).get('chi') ?? 'titolare';
-    await auth.signInWithCredential(au, auth.GoogleAuthProvider.credential(JSON.stringify({ sub: chi, email: `${chi}@prova.test`, email_verified: true })));
-    return;
-  }
-  await auth.signInWithPopup(au, new auth.GoogleAuthProvider());
-}
-export async function esciNuvola() { const { auth, au } = await prendi(); await auth.signOut(au); }
-
-export async function impostaSoci(members: string[]) {
-  const { fs, db } = await prendi();
-  const puliti = [...new Set(members.map((m) => m.trim().toLowerCase()).filter(Boolean))];
-  await fs.updateDoc(fs.doc(db, 'shops', NEGOZIO), { members: puliti });
-  if (soci.value) soci.value = { ...soci.value, members: puliti };
-}
-
-async function sincronizza(uid: string, quando: (dentro: boolean) => void): Promise<() => void> {
-  const { fs, db } = await prendi();
-  const neg = fs.doc(db, 'shops', NEGOZIO), log = fs.collection(db, 'shops', NEGOZIO, 'log');
-  statoNuvola.value = 'invio';
-  let s = await fs.getDoc(neg);
-  if (!s.exists()) { await fs.setDoc(neg, { owner: uid, members: [] }); s = await fs.getDoc(neg); } // il primo che entra è il titolare
-  const dati = s.data() as { owner: string; members: string[] };
-  soci.value = { proprietario: dati.owner === uid, members: dati.members };
-
-  const d = await dispositivo();
-  let vivo = true, occupato = false, ancora = false, riprova: ReturnType<typeof setTimeout> | undefined;
-  const invia = async () => {
+  };
+  /** Prende dagli altri quel che qui manca, otto pezzi alla volta. */
+  const prendi = async () => {
+    for (const [da, v] of Object.entries(indice ?? {})) {
+      const n = da === d ? 0 : c.apri<number>(v, `indice/${da}`) ?? 0, primo = avuti.get(da) ?? 0, arrivati: Evento[] = [];
+      if (n <= primo) continue;
+      const pezzi = Array.from({ length: Math.ceil(n / PEZZO) - Math.floor(primo / PEZZO) }, (_, i) => Math.floor(primo / PEZZO) + i);
+      while (vivo && pezzi.length) for (const ev of await Promise.all(pezzi.splice(0, 8).map(async (k) => c.apri<Evento[]>((await f.get(qui(`log/${da}/${k}`))).val(), `log/${da}/${k}`)))) arrivati.push(...(ev ?? []));
+      if (!vivo) return;
+      if (arrivati.length) ricevi(arrivati);
+      avuti.set(da, n);
+    }
+  };
+  // Con due schede aperte nello stesso browser invia una alla volta, altrimenti un pezzo vecchio può coprirne uno nuovo.
+  const inFila = (g: () => Promise<void>) => (navigator.locks ? navigator.locks.request(`levata-${l.stanza}`, g) : g());
+  const confronta = async () => {
     if (occupato) { ancora = true; return; }
+    if (!vivo || !collegato || !indice || riprova) return;
     occupato = true;
     try {
-      do {
-        ancora = false;
-        const prossimo = (await meta<number>('prossimo')) ?? 0;
-        for (let fatto = (await meta<number>('inviati')) ?? 0; vivo && fatto < prossimo; ) {
-          statoNuvola.value = navigator.onLine ? 'invio' : 'senza rete';
-          const c = Math.floor(fatto / PEZZO), ev = await pezzo(d, c);
-          if (!ev.length) break;
-          await fs.setDoc(fs.doc(log, `${d}-${String(c).padStart(6, '0')}`), { d, c, at: fs.serverTimestamp(), ev: JSON.stringify(ev) });
-          fatto = ev[ev.length - 1]!.n + 1;
-          await scriviMeta('inviati', fatto);
-        }
-      } while (ancora && vivo);
-      if (vivo) statoNuvola.value = 'pari';
-    } catch (e) {
-      console.warn('invio', e);
-      if (vivo) { statoNuvola.value = 'senza rete'; clearTimeout(riprova); riprova = setTimeout(invia, 15_000); }
-    } finally { occupato = false; }
+      do { ancora = false; await prendi(); await inFila(manda); } while (ancora && vivo && collegato);
+      if (vivo && collegato) statoNuvola.value = 'pari';
+    } catch (e) { console.warn('sincronizzazione', e); if (vivo) { statoNuvola.value = 'senza rete'; dopo(); } } finally { occupato = false; }
   };
 
-  const visto = (await meta<number>('visto')) ?? 0;
-  // Dieci minuti di margine: un documento scritto mentre leggevamo non deve sfuggire. I doppioni vengono ignorati.
-  const stacca = fs.onSnapshot(fs.query(log, fs.where('at', '>', fs.Timestamp.fromMillis(Math.max(0, visto - 600_000))), fs.orderBy('at')), (snap) => {
-    const arrivati: Evento[] = [];
-    let max = 0;
-    for (const x of snap.docChanges()) {
-      const v = x.doc.data() as { d: string; ev: string; at: { toMillis(): number } | null };
-      if (x.type === 'removed' || !v.at) continue;
-      max = Math.max(max, v.at.toMillis());
-      if (v.d !== d) arrivati.push(...(JSON.parse(v.ev) as Evento[]));
-    }
-    if (arrivati.length) ricevi(arrivati);
-    if (max && !snap.metadata.fromCache) scriviMeta('visto', max).catch(console.error);
-  }, (e) => { console.warn('ascolto', e); const negato = e.code === 'permission-denied'; statoNuvola.value = negato ? 'negato' : 'senza rete'; if (negato) { vivo = false; quando(false); } });
-
-  const lascia = effect(() => (insieme.value ? untracked(() => seguiConto(fs, db, d)) : undefined));
-  const smetti = quandoRegistro(invia), rete = () => invia();
-  addEventListener('online', rete);
-  const fuori = () => { statoNuvola.value = 'senza rete'; };
+  const staccaRete = f.onValue(f.ref(db, '.info/connected'), (s) => {
+    collegato = s.val() === true;
+    if (collegato) { clearTimeout(riprova); riprova = undefined; void confronta(); } else if (indice || !navigator.onLine) statoNuvola.value = 'senza rete';
+  });
+  const staccaIndice = f.onValue(qui('indice'), (s) => {
+    indice = (s.val() as Record<string, unknown> | null) ?? {};
+    mandati = c.apri<number>(indice[d], `indice/${d}`) ?? 0;
+    void confronta();
+  }, (e) => { console.warn('indice', e); statoNuvola.value = 'negato'; });
+  // Se il database è stato svuotato, il codice deve continuare a valere per i dispositivi nuovi.
+  f.get(qui('segno')).then((s) => { if (vivo && c.apri(s.val(), 'segno') !== 'levata') return f.set(qui('segno'), segno(l)); }).catch((e) => console.warn('segno', e));
+  // Se dopo qualche secondo non c'è ancora nessuna risposta, si lavora da soli e lo si dice.
+  const attesa = setTimeout(() => { if (!indice && statoNuvola.value === 'invio') statoNuvola.value = 'senza rete'; }, 6000);
+  const smetti = quandoRegistro(() => void confronta()), fuori = () => { statoNuvola.value = 'senza rete'; };
   addEventListener('offline', fuori);
-  void invia();
-  return () => { vivo = false; clearTimeout(riprova); stacca(); lascia(); smetti(); removeEventListener('online', rete); removeEventListener('offline', fuori); };
+  return () => { vivo = false; clearTimeout(riprova); clearTimeout(attesa); staccaRete(); staccaIndice(); smetti(); removeEventListener('offline', fuori); };
 }
 
 /** Il conto aperto, lo stesso su tutti gli schermi. Quel che si tocca qui si vede subito, e agli altri arriva appena c'è rete. */
-function seguiConto(fs: SDK['fs'], db: SDK['db'], d: string): () => void {
-  const rif = fs.doc(db, 'shops', NEGOZIO, 'cassa', 'conto'), remoto = signal<Gesti | null>(null);
-  let ultimo: string | undefined, primo = true, dubbio: ReturnType<typeof setTimeout> | undefined;
-  const incerto = () => { dubbio ??= setTimeout(() => { confermato.value = false; }, 4000); };
-  const certo = () => { clearTimeout(dubbio); dubbio = undefined; confermato.value = true; };
-  const mostra = effect(() => { if (modo.value === 'negozio' && remoto.value) gesti.value = remoto.value; });
-  const stacca = fs.onSnapshot(rif, { includeMetadataChanges: true }, (s) => {
-    const x = s.data() as { g?: Gesti; u?: Chiuso } | undefined, { fromCache, hasPendingWrites } = s.metadata;
-    remoto.value = x?.g ?? {};
-    if (fromCache || hasPendingWrites) incerto(); else certo();
-    if (fromCache) return;
-    if (!primo && x?.u && x.u.id !== ultimo && x.u.d !== d && modo.value === 'negozio' && pagina.value === 'cassa') chiusoAltrove.value = x.u;
-    ultimo = x?.u?.id; primo = false;
-  }, (e) => { console.warn('conto', e); collega(); remoto.value = null; confermato.value = false; });
+function seguiConto({ f, db, radice, c, d }: Stanza): () => void {
+  const rif = f.ref(db, `${radice}/cassa`);
+  let ultimo: string | undefined, primo = true, collegato = false, inVolo = 0, dubbio: ReturnType<typeof setTimeout> | undefined;
+  const valuta = () => {
+    if (collegato && !primo && !inVolo) { clearTimeout(dubbio); dubbio = undefined; confermato.value = true; }
+    else dubbio ??= setTimeout(() => { confermato.value = false; }, 4000);
+  };
+  const staccaRete = f.onValue(f.ref(db, '.info/connected'), (s) => { collegato = s.val() === true; valuta(); });
+  const stacca = f.onValue(rif, (s) => {
+    const x = s.val() as { g?: Record<string, { a?: string; q?: string }>; u?: string } | null, g: Gesti = {};
+    for (const [k, y] of Object.entries(x?.g ?? {})) {
+      const q = c.apri<number>(y.q, `cassa/g/${k}/q`);
+      g[k] = { ...c.apri<Gesto>(y.a, `cassa/g/${k}`), ...(q === undefined ? {} : { q }) } as Gesto; // senza prodotto non conta: vedi conto.ts
+    }
+    gesti.value = g;
+    const u = c.apri<Chiuso>(x?.u, 'cassa/u');
+    if (!primo && u && u.id !== ultimo && u.d !== d && pagina.value === 'cassa') chiusoAltrove.value = u;
+    ultimo = u?.id; primo = false;
+    valuta();
+  }, (e) => { console.warn('conto', e); collega(); confermato.value = false; });
   collega((m, chiuso) => {
-    if (modo.peek() !== 'negozio') return;
-    const g = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v ?? fs.deleteField()]));
-    fs.setDoc(rif, { g, ...(chiuso ? { u: chiuso } : {}) }, { merge: true }).catch((e) => console.warn('conto', e));
+    const v: Record<string, string | null> = {};
+    for (const [k, x] of Object.entries(m)) {
+      if (!x) v[`g/${k}`] = null;
+      else if (x.p) v[`g/${k}/a`] = c.chiudi(x, `cassa/g/${k}`);
+      else v[`g/${k}/q`] = c.chiudi(x.q, `cassa/g/${k}/q`);
+    }
+    if (chiuso) v.u = c.chiudi(chiuso, 'cassa/u');
+    inVolo++; valuta();
+    f.update(rif, v).catch((e) => console.warn('conto', e)).finally(() => { inVolo--; valuta(); });
   });
   const caduta = () => { confermato.value = false; };
   addEventListener('offline', caduta);
-  return () => { stacca(); mostra(); collega(); clearTimeout(dubbio); confermato.value = null; removeEventListener('offline', caduta); };
+  return () => { stacca(); staccaRete(); collega(); clearTimeout(dubbio); confermato.value = null; removeEventListener('offline', caduta); };
 }

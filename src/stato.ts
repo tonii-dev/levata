@@ -47,7 +47,6 @@ export function registra(...corpi: (Corpo & { id?: string })[]): Evento[] {
 
 /** Eventi arrivati da un altro dispositivo o da un'altra scheda. */
 export function ricevi(eventi: Evento[], salva = true) {
-  if (modo.value === 'demo') { if (salva) archivio.salvaAltrui(eventi).catch(console.error); return 0; } // il negozio vero non entra nella demo
   const nuovi = corrente.aggiungi(eventi);
   if (!nuovi.length) return 0;
   if (salva) archivio.salvaAltrui(nuovi).catch(console.error);
@@ -66,9 +65,7 @@ export function ripristina(eventi: Evento[]) {
 export async function apriNegozio() {
   try {
     disp = await archivio.dispositivo();
-    const letto = new Negozio(await archivio.leggiTutto());
-    letto.aggiungi(corrente.eventi); // arrivati dagli altri dispositivi mentre leggevo
-    corrente = letto;
+    corrente = new Negozio(await archivio.leggiTutto());
     navigator.storage?.persist?.().catch(() => {});
     localStorage.setItem('levata-modo', 'negozio');
     batch(() => { modo.value = 'negozio'; daConfermare.value = JSON.parse(localStorage.getItem(CONFERME) ?? '[]'); bozza.value = JSON.parse(localStorage.getItem(BOZZA) ?? '{}'); tocca(); });
@@ -78,6 +75,13 @@ export async function apriNegozio() {
   }
 }
 export const mioDispositivo = () => disp;
+export const quantiEventi = () => archivio.leggiTutto().then((x) => x.length);
+/** Cancella da qui tutto quel che è stato registrato: serve quando erano solo prove. */
+export async function ricomincia() {
+  await archivio.svuota();
+  for (const k of [BOZZA, CONFERME]) localStorage.removeItem(k);
+  azzera();
+}
 
 export async function apriDemo() {
   const l = await caricaListino();

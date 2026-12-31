@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { configurata, entra, osserva, statoNuvola, utente } from '../nuvola';
+import { legame } from '../legame';
+import { statoNuvola } from '../nuvola';
 import { apriDemo, apriNegozio, avviso, errore, esci, modo, pagina, vai } from '../stato';
 import { Andamento } from './Andamento';
 import { Cassa, letto } from './Cassa';
+import { Collega } from './Collega';
 import { Icona, Palette, useScanner } from './comuni';
 import { Impostazioni } from './Impostazioni';
 import { Nota } from './Nota';
@@ -18,13 +20,6 @@ export const Insegna = ({ s = 44 }: { s?: number }) => (
 export function App() {
   const dove = `${modo.value}/${pagina.value.split('/')[0]}`;
   useEffect(() => { scrollTo(0, 0); }, [dove]);
-  // Vale anche quando l'app si riapre già dentro il negozio: è qui che riparte la sincronizzazione.
-  useEffect(() => {
-    if (configurata) void osserva((dentro) => {
-      if (dentro && modo.value === 'ingresso') void apriNegozio();
-      if (!dentro && modo.value === 'negozio') esci();
-    }).catch(console.warn);
-  }, []);
   if (modo.value === 'avvio') return <div class="avvio"><Insegna s={72} /></div>;
   if (modo.value === 'ingresso') return <><Ingresso /><Avvisi /></>;
   const p = pagina.value.split('/')[0];
@@ -33,7 +28,7 @@ export function App() {
       <nav class="menu" aria-label="Sezioni">
         <button type="button" class="marchio" onClick={() => vai('nota')} aria-label="Levata, vai alla nota">Levata</button>
         {VOCI.map(([k, n]) => <a key={k} href={`#/${k}`} aria-current={p === k ? 'page' : undefined}><Icona n={k} s={23} /><span>{n}</span></a>)}
-        <a class="ultima" href="#/impostazioni" aria-current={p === 'impostazioni' ? 'page' : undefined}><Icona n="impostazioni" s={23} /><span>Impostazioni</span>{configurata && modo.value === 'negozio' && <i class={`rete ${statoNuvola.value.replace(' ', '-')}`} title={statoNuvola.value} />}</a>
+        <a class="ultima" href="#/impostazioni" aria-current={p === 'impostazioni' ? 'page' : undefined}><Icona n="impostazioni" s={23} /><span>Impostazioni</span>{legame.value && modo.value === 'negozio' && <i class={`rete ${statoNuvola.value.replace(' ', '-')}`} title={statoNuvola.value} />}</a>
       </nav>
       {modo.value === 'demo' && <p class="demo"><span><b>Demo.</b> Negozio e vendite inventati, prezzi veri: prova pure tutto.</span><button type="button" onClick={esci}>Esci</button></p>}
       <main>
@@ -58,8 +53,7 @@ function Avvisi() {
 }
 
 function Ingresso() {
-  const [attende, metti] = useState(''), apri = (f: () => Promise<void>, t: string) => async () => { metti(t); try { await f(); } catch (e) { console.warn(e); errore.value = (e as { code?: string }).code?.includes('popup') ? 'Finestra di accesso chiusa: riprova.' : 'Non riuscito: controlla la connessione e riprova.'; } metti(''); };
-  const negato = statoNuvola.value === 'negato', serveAccesso = configurata && (!utente.value || negato);
+  const [attende, metti] = useState(''), [codice, scrivi] = useState(false), apri = (f: () => Promise<void>, t: string) => async () => { metti(t); try { await f(); } catch (e) { console.warn(e); errore.value = 'Non riuscito: controlla la connessione e riprova.'; } metti(''); };
   return (
     <div class="ingresso">
       <div class="ingresso-testo">
@@ -67,15 +61,15 @@ function Ingresso() {
         <h1>La nota delle sigarette si fa da sola.</h1>
         <p>Levata sa quanto vendi, cosa sta arrivando e quando finisce ogni marca. Tu guardi i pochi casi dubbi, prendi il file per Logista e hai finito.</p>
         <div class="gesti">
-          {serveAccesso ? <button type="button" class="pieno grande" disabled={!!attende} onClick={apri(entra, 'entro')}>{attende === 'entro' ? 'Apro Google…' : 'Entra con Google'}</button>
-            : <button type="button" class="pieno grande" disabled={!!attende} onClick={apri(apriNegozio, 'apro')}>Apri il mio negozio</button>}
+          <button type="button" class="pieno grande" disabled={!!attende} onClick={apri(apriNegozio, 'apro')}>Apri il mio negozio</button>
+          {!legame.value && <button type="button" class="grande" disabled={!!attende} onClick={() => scrivi(true)}>Ho un codice</button>}
           <button type="button" class="grande" disabled={!!attende} onClick={apri(apriDemo, 'demo')}>{attende === 'demo' ? 'Preparo il negozio…' : 'Guarda la demo'}</button>
         </div>
-        {negato && <p class="striscia attento" role="alert"><Icona n="brace" /><span><b>{utente.value?.email} non è autorizzato.</b> Chiedi al titolare di aggiungerti nelle impostazioni.</span></p>}
-        {errore.value && !negato && <p class="striscia attento" role="alert"><Icona n="brace" /><span>{errore.value}</span></p>}
-        <p class="sotto">{configurata ? 'I dati del negozio li vede solo chi autorizzi tu.' : 'I dati restano su questo dispositivo.'} Listino ufficiale ADM, 4.385 prodotti.</p>
+        {errore.value && <p class="striscia attento" role="alert"><Icona n="brace" /><span>{errore.value}</span></p>}
+        <p class="sotto">{legame.value ? 'I dati li vedono solo i dispositivi con il tuo codice.' : 'I dati restano su questo dispositivo.'} Listino ufficiale ADM, 4.385 prodotti.</p>
       </div>
       <Vetrina />
+      {codice && <Collega inizio="entra" chiudi={() => scrivi(false)} />}
     </div>
   );
 }

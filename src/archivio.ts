@@ -45,6 +45,11 @@ export async function salvaMiei(eventi: Evento[]) {
   m.put(n, 'prossimo');
   return finita(t);
 }
+/** Entrando in un negozio nuovo: le registrazioni dei dispositivi che lì non ci sono le porta questo, altrimenti non le porta nessuno. */
+export async function adottaAltrui(presenti: string[]) {
+  const d = await dispositivo(), soli = (await leggiTutto()).filter((e) => e.d !== d && !presenti.includes(e.d)).map((e) => ({ ...e, d }));
+  if (soli.length) await salvaMiei(soli);
+}
 export async function salvaAltrui(eventi: Evento[]) {
   const t = (await db()).transaction('eventi', 'readwrite');
   for (const e of eventi) t.objectStore('eventi').put(e);
