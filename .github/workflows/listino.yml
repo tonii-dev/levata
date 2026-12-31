@@ -1,0 +1,43 @@
+name: Listino
+# Ogni mattina prende i prezzi da ADM. Se sono cambiati li salva qui e ripubblica l'app.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: listino
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python strumenti/listino.py
+      - id: cambiato
+        run: git diff --quiet -- public/listino.json || echo "si=1" >> "$GITHUB_OUTPUT"
+      - if: steps.cambiato.outputs.si
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.cambiato.outputs.si
+        run: npm ci && npm test
+        env:
+          TZ: Europe/Rome
+      # Quel che salva un'azione non ne fa partire altre: la pubblicazione va chiamata a mano.
+      - if: steps.cambiato.outputs.si
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Listino ADM aggiornato' -- public/listino.json
+          git push origin HEAD:main
+          gh workflow run pubblica.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

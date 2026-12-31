@@ -10,7 +10,7 @@
  *
  * Regolare e straordinaria usano lo stesso calcolo: cambia solo il periodo da coprire.
  */
-import { finestra, giornoDi, istante, nomeGiorno, quando, settimana, type Finestra, type TipoNota } from './calendario';
+import { chiaveNota, finestra, giornoDi, istante, nomeGiorno, quando, settimana, type Finestra, type TipoNota } from './calendario';
 import { AGGIO, type Impostazioni, type Negozio, type Prodotto } from './negozio';
 
 const MEMORIA = 28, STORIA = 120;
@@ -180,8 +180,6 @@ function vuoti(q: number, media: number, r: Ritmo, ora: number, arrivi: Map<numb
 }
 const fine = (v: Vuoto[]) => { const u = v.at(-1); return u && u.a === null ? u.da : null; };
 
-export const chiaveNota = (f: Finestra) => `${f.consegna}${f.tipo}`;
-
 export function calcolaNota(n: Negozio, tipo: TipoNota, ora: number, opz: Opzioni = {}): Nota {
   const f = finestra(n.imp, tipo, ora), r = ritmo(n, ora), oggi = giornoDi(ora), z = PRUDENZA[n.imp.scorta], fattore = opz.fattore ?? 1;
   const chiave = chiaveNota(f), ritocchi = n.ritocchi.get(chiave);
@@ -298,6 +296,9 @@ function motivo(x: Riga, f: Finestra, oggi: number, solito: number | null): stri
   }
   return frasi.slice(0, 2).join(' ');
 }
+
+/** Prodotti tenuti sotto il consiglio dal tetto di spesa o da una settimana fiacca: è una scelta, dopo l'invio non va rimessa in discussione. */
+export const decisi = (n: Nota, opz: Opzioni) => n.righe.filter((x) => x.tagliata || (opz.fattore ?? 1) < 1).map((x) => x.p.id);
 
 /** Righe per il file Logista: solo prodotti che Logista distribuisce. Il resto si ordina a parte. */
 export function perLogista(n: Nota) {

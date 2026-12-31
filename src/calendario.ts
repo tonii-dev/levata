@@ -92,6 +92,9 @@ export interface Finestra {
   spostata?: string;
 }
 
+/** Una nota si riconosce da quando arriva e da che tipo è. */
+export const chiaveNota = (f: { consegna: number; tipo: TipoNota }) => `${f.consegna}${f.tipo}`;
+
 /** La prima nota ancora inviabile di quel tipo, a partire da adesso. */
 export function finestra(c: Calendario, tipo: TipoNota, ora: number): Finestra {
   const giorno = tipo === 'R' ? c.consegnaR : c.consegnaS, solito = tipo === 'R' ? c.notaR : c.notaS;

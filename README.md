@@ -53,7 +53,7 @@ npm run build
 - `src/negozio.ts`: ogni gesto è un evento immutabile; giacenze e vendite si ricavano dagli eventi.
 - `src/nota.ts`: il calcolo della nota. `src/calendario.ts`: scadenze e feste.
 - `src/nuvola.ts`: ogni dispositivo scrive solo i propri eventi, quindi due casse non si sovrascrivono mai.
-- `strumenti/listino.py`: rigenera `public/listino.json` dai PDF pubblicati da ADM e Logista (`python strumenti/listino.py`).
+- `strumenti/listino.py`: rigenera `public/listino.json` dai PDF pubblicati da ADM e Logista (`python strumenti/listino.py`). Lo fa da solo ogni mattina `.github/workflows/listino.yml`: se i prezzi sono cambiati li salva e ripubblica l'app, se qualcosa non torna si ferma e resta il listino di prima.
 - `strumenti/codici.csv`: i codici a barre, che ADM non pubblica. In parte vengono da [miikaron/sigarette](https://github.com/miikaron/sigarette) (licenza MIT, Copyright (c) 2023 Angelo). Per aggiungerne uno basta una riga.
 - `test/regole.mjs`: prova le regole di accesso sull'emulatore Firebase.
 

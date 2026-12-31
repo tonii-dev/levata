@@ -15,12 +15,15 @@ export function codiciABarre(voci: Voce[]) {
 }
 
 let attesa: Promise<Listino> | undefined;
-export function caricaListino(): Promise<Listino> {
-  return (attesa ??= fetch(import.meta.env.BASE_URL + 'listino.json')
+export function caricaListino(coda = ''): Promise<Listino> {
+  return (attesa ??= fetch(import.meta.env.BASE_URL + 'listino.json' + coda)
     .then((r) => { if (!r.ok) throw new Error('Listino non disponibile'); return r.json(); })
     .then((j: Omit<Listino, 'perCodice' | 'perBarre'>) => ({ ...j, perCodice: new Map(j.voci.map((v) => [v[0], v])), perBarre: codiciABarre(j.voci) }))
     .catch((e) => { attesa = undefined; throw e; }));
 }
+
+/** Rilegge il listino con l'app aperta. La coda salta la copia in cache, che nel cambio di versione può essere ancora quella vecchia. */
+export function ricaricaListino() { attesa = undefined; return caricaListino(`?${Date.now()}`); }
 
 /** A quanti pezzi si ordina: quello vero se lo conosco, altrimenti il più comune per quel tipo. */
 export const colloTipico = (v: Voce) =>

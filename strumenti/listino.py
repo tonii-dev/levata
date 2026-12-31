@@ -134,6 +134,29 @@ def codici_a_barre():
     return {a: [pacco, stecca, int(collo or 0)] for a, pacco, stecca, collo in righe}
 
 
+def controlla(nuove, date):
+    """Gira da solo ogni giorno e i prezzi vanno dritti in cassa: se qualcosa non torna ci si ferma e resta il listino di prima."""
+    if not os.path.exists(USCITA):
+        return
+    with open(USCITA, encoding="utf-8") as f:
+        prima = json.load(f)
+    vecchi = {v[0]: v for v in prima["voci"]}
+    for tipo, data in date.items():
+        if not data:
+            sys.exit(f"Data del listino non trovata per il tipo {tipo}: non modifico nulla.")
+        if data < (prima["date"].get(tipo) or ""):
+            sys.exit(f"Il listino {tipo} del {data} è più vecchio di quello che ho: non modifico nulla.")
+    if len(nuove) < len(vecchi) * 0.9:
+        sys.exit(f"Da {len(vecchi)} a {len(nuove)} prodotti: troppi spariti, non modifico nulla.")
+    cambiati = [(vecchi[v[0]], v) for v in nuove if v[0] in vecchi and vecchi[v[0]][3] != v[3]]
+    strani = [(a, b) for a, b in cambiati if abs(b[3] - a[3]) > a[3] * 0.3]
+    print(f"prezzi cambiati {len(cambiati)}, prodotti nuovi {sum(v[0] not in vecchi for v in nuove)}")
+    for a, b in strani[:10]:
+        print(f"     ? {b[1]}: da {a[3] / 100:.2f} a {b[3] / 100:.2f}")
+    if len(strani) > 20:
+        sys.exit(f"{len(strani)} prezzi cambiati di oltre il 30%: letti male? Non modifico nulla.")
+
+
 def main():
     cartella = sys.argv[sys.argv.index("--da") + 1] if "--da" in sys.argv else None
     def prendi(voce):
@@ -174,6 +197,7 @@ def main():
             continue
         visti.add(v[0])
         uniche.append(v)
+    controlla(uniche, date)
     codici = codici_a_barre()
     for v in uniche:
         v += codici.get(v[0], [])

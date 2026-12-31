@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { useMemo, useState } from 'preact/hooks';
 import { dataBreve, dataLunga, giornoDi, GIORNI_CORTI, iso, nomeGiorno, quando, settimana } from '../calendario';
 import { AGGIO, type Ordine, type Prodotto } from '../negozio';
-import { perLogista, unita, type Nota as TNota, type Riga } from '../nota';
+import { decisi, perLogista, unita, type Nota as TNota, type Riga } from '../nota';
 import { adesso, adotta, dici, finestraDi, negozio, nota, opzioni, registra, riconosci, tipoNota, tipoScelto } from '../stato';
 import { xlsx } from '../xlsx';
 import { CercaProdotto, coda, consegnaMs, euro, euroTondi, Foglio, Icona, kg, numero, Passo, scala, scarica, Segmenti, Sigaretta, Sotto, successivaMs, useScanner, Vuoto } from './comuni';
@@ -13,6 +13,8 @@ import { Nuovo } from './Nuovo';
 const viste = signal<Set<string>>(new Set());
 const foglio = signal<'invio' | 'storico' | 'conta' | null>(null);
 const arrivo = signal<string | null>(null);
+/** Merce da caricare di cui non so se era già nei numeri contati. */
+const dubbio = signal<{ o: Ordine; r: [string, number][] } | null>(null);
 const daContare = signal<string[] | null>(null);
 
 const imposta = (n: TNota, x: Riga, q: number) => registra({ k: 'ritocco', nota: n.chiave, p: x.p.id, q: q === x.consiglio ? null : q });
@@ -112,6 +114,7 @@ function Pagina() {
       {foglio.value === 'storico' && <Storico />}
       {ignoto && <Nuovo codice={ignoto} chiudi={() => chiedi(null)} fatto={vaiA} />}
       {arrivo.value && neg.ordini.get(arrivo.value) && <Arrivo o={neg.ordini.get(arrivo.value)!} />}
+      {dubbio.value && <Dubbio {...dubbio.value} />}
     </div>
   );
 }
@@ -207,7 +210,7 @@ function Invio({ n, mancano }: { n: TNota; mancano: number }) {
   const senzaConta = n.righe.filter((x) => x.colli > 0 && x.segnali.includes('conta')).length;
   const invia = () => {
     const f = n.f, r = n.righe.filter((x) => x.colli > 0).map((x) => [x.p.id, x.colli * x.p.collo] as [string, number]);
-    const [e] = registra({ k: 'ordine', tipo: f.tipo, consegna: f.consegna, successiva: f.successiva, r });
+    const [e] = registra({ k: 'ordine', tipo: f.tipo, consegna: f.consegna, successiva: f.successiva, r, decisi: decisi(n, opzioni.value) });
     chiudi(); tipoScelto.value = f.tipo; opzioni.value = {}; scrollTo(0, 0);
     dici(`Nota registrata: ${kg(n.tot.kg)} in arrivo ${nomeGiorno(f.consegna)}.`, { nome: 'Annulla', fai: () => registra({ k: 'annulla', rif: e!.id }) });
   };
@@ -237,9 +240,13 @@ function riassunto(o: Ordine, prodotti: Map<string, Prodotto>) {
   for (const [id, q] of o.r) { k += (q * (prodotti.get(id)?.peso ?? 0)) / 1000; conf += q; }
   return `${o.r.length} prodotti, ${numero(conf)} confezioni, ${kg(k)}`;
 }
-function scaricaMerce(o: Ordine, r = o.r) {
-  const [e] = registra({ k: 'arrivo', rif: o.id, r });
+/** Se dal giorno della consegna hai contato qualcuno di questi prodotti si chiede, una volta sola, se la merce c'era già. */
+function scaricaMerce(o: Ordine, r = o.r, cera?: boolean) {
+  const neg = negozio.value;
   arrivo.value = null;
+  if (cera === undefined && neg.contatiDopo(o, r).length) { dubbio.value = { o, r }; return; }
+  dubbio.value = null;
+  const [e] = registra({ k: 'arrivo', rif: o.id, r, alle: neg.oraArrivo(o, r, Date.now(), cera) });
   dici('Merce caricata sullo scaffale.', { nome: 'Annulla', fai: () => registra({ k: 'annulla', rif: e!.id }) });
 }
 function Arrivo({ o }: { o: Ordine }) {
@@ -249,6 +256,16 @@ function Arrivo({ o }: { o: Ordine }) {
     <Foglio titolo="Cosa è arrivato davvero" chiudi={chiudi} largo piede={<><span class="sotto">{mancano ? `${mancano} incompleti: li ripropongo nella prossima nota` : 'Tutto come ordinato'}</span><button type="button" class="pieno" onClick={() => scaricaMerce(o, [...r].filter(([, q]) => q > 0))}>Carica la merce</button></>}>
       <ul class="righe semplici">{o.r.map(([id, q]) => { const p = prodotti.get(id)!, v = r.get(id) ?? 0, c = p.collo; return (
         <li key={id} class={v < q ? 'manca' : ''}><div class="chi"><b>{p.nome}</b><span class="sotto">Ordinate {unita(p, q / c)}</span></div><Passo piccolo v={v / c} cambia={(x) => metti(new Map(r).set(id, x * c))} etichetta={p.nome} /></li>); })}</ul>
+    </Foglio>
+  );
+}
+function Dubbio({ o, r }: { o: Ordine; r: [string, number][] }) {
+  const neg = negozio.value, oggi = giornoDi(adesso.value), contati = neg.contatiDopo(o, r);
+  const quandoContato = (id: string) => { const t = neg.quantita(id).conta!; return `${quando(giornoDi(t), oggi)} alle ${new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`; };
+  return (
+    <Foglio titolo="La merce c'era già quando hai contato?" chiudi={() => { dubbio.value = null; }} piede={<><button type="button" onClick={() => scaricaMerce(o, r, false)}>No, è arrivata dopo</button><button type="button" class="pieno" onClick={() => scaricaMerce(o, r, true)}>Sì, c'era già</button></>}>
+      <p>Hai contato {contati.length === 1 ? 'un prodotto' : `${contati.length} prodotti`} di questa consegna prima di confermarla. Se la merce nuova era già nel numero, non la sommo due volte.</p>
+      <ul class="righe semplici">{contati.map((id) => <li key={id}><div class="chi"><b>{neg.prodotti.get(id)?.nome}</b><span class="sotto">contato {quandoContato(id)}</span></div><span class="sotto">ora risultano {neg.quantita(id).q}</span></li>)}</ul>
     </Foglio>
   );
 }

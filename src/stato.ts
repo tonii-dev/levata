@@ -3,7 +3,7 @@ import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import * as archivio from './archivio';
 import { finestra, type TipoNota } from './calendario';
 import { negozioDemo } from './demo';
-import { caricaListino, colloTipico, idDi, daVoce, indice, type Listino, type Voce } from './listino';
+import { caricaListino, colloTipico, ricaricaListino, idDi, daVoce, indice, type Listino, type Voce } from './listino';
 import { Negozio, type Corpo, type Evento, type Prodotto } from './negozio';
 import { calcolaNota, type Opzioni } from './nota';
 
@@ -124,20 +124,21 @@ export function adotta(v: Voce, extra: Partial<Prodotto> = {}): string {
   const id = idDi(v[0]), c = corrente.prodotti.get(id);
   if (!c) registra({ k: 'prodotto', p: id, c: { ...nuovoDa(v), ...extra } });
   else if (!c.attivo || Object.keys(extra).length) {
-    const barcode = extra.barcode ? [...new Set([...c.barcode, ...extra.barcode])] : c.barcode;
-    registra({ k: 'prodotto', p: id, c: { ...extra, barcode, attivo: true } });
+    registra({ k: 'prodotto', p: id, c: { ...extra, attivo: true } });
   }
   return id;
 }
-export function abbinaBarcode(id: string, codice: string) {
-  const p = corrente.prodotti.get(id);
-  if (p && !p.barcode.includes(codice)) registra({ k: 'prodotto', p: id, c: { barcode: [...p.barcode, codice] } });
+export function abbinaBarcode(id: string, codice: string, stecca = false) {
+  const p = corrente.prodotti.get(id), campo = stecca ? 'stecche' : 'barcode', gia = p?.[campo] ?? [];
+  if (p && !gia.includes(codice)) registra({ k: 'prodotto', p: id, c: { [campo]: [...gia, codice] } });
 }
+/** I codici corti stanno solo sui pacchetti; con quelli lunghi, se il prodotto va a stecche, bisogna chiedere. */
+export const puoEssereStecca = (codice: string, collo: number) => collo > 1 && codice.length > 8;
 
 /** Di che prodotto è un codice letto, e quante confezioni vale: una, o la stecca intera. Vince l'abbinamento fatto da te. */
 export function identifica(codice: string): { id: string; voce?: Voce; q: number } | null {
   const mio = corrente.perBarcode.get(codice);
-  if (mio) return { id: mio, q: 1 };
+  if (mio) return { id: mio.p, q: mio.stecca ? corrente.prodotti.get(mio.p)?.collo ?? 1 : 1 };
   const x = listino.peek()?.perBarre.get(codice) ?? listino.peek()?.perBarre.get(codice.replace(/^0+/, ''));
   if (!x) return null;
   const id = idDi(x.v[0]);
@@ -207,6 +208,8 @@ function allinea(l: Listino) {
   if (resta.length < daConfermare.value.length) impostaConferme(resta);
 }
 effect(() => { const l = listino.value; if (modo.value === 'negozio' && l) untracked(() => allinea(l)); });
+/** Prezzi nuovi senza chiudere l'app: la cassa può restare aperta per settimane. */
+export const aggiornaListino = () => ricaricaListino().then((l) => { listino.value = l; }, console.warn);
 
 export async function avvia() {
   const demo = async () => { location.hash = '/nota'; await apriDemo(); };

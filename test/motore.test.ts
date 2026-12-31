@@ -6,7 +6,8 @@ import { cerca, codiciABarre, daVoce, idDi, indice, type Voce } from '../src/lis
 import { Negozio, PREDEFINITE, type Corpo, type Evento } from '../src/negozio';
 import { calcolaNota, perLogista, ritmo, stima } from '../src/nota';
 
-const voci = JSON.parse(readFileSync('public/listino.json', 'utf8')).voci as Voce[];
+// Una copia ferma del listino: quello vero cambia da solo e un prezzo nuovo non deve far fallire le prove.
+const voci = JSON.parse(readFileSync('test/listino-prova.json', 'utf8')).voci as Voce[];
 const codici = new Map(voci.map((v) => [v[0], v]));
 const g0 = daIso('2026-09-07'); // lunedì
 let num = 0;
@@ -148,18 +149,20 @@ describe('nota', () => {
 describe('listino', () => {
   const elenco = voci.map((v) => ({ v, i: indice({ nome: v[1], tipo: v[2], formato: v[5], aams: v[0] }) }));
   const primo = (q: string) => cerca(q, elenco)[0]?.[0];
-  it('è completo e coerente', () => {
-    expect(voci.length).toBeGreaterThan(4300);
-    expect(voci.every((v) => v[1] && v[3] > 0 && v[4] > 0)).toBe(true);
-    expect(voci.filter((v) => v[2] === 'S').every((v) => v[4] === 20)).toBe(true);
-    expect(codici.get('395')![3]).toBe(680);
+  const vero = JSON.parse(readFileSync('public/listino.json', 'utf8')) as { date: Record<string, string>; voci: Voce[] };
+  it('quello pubblicato è completo e coerente', () => {
+    expect(vero.voci.length).toBeGreaterThan(3800);
+    expect(vero.voci.every((v) => v[1] && v[3] > 0 && v[4] > 0)).toBe(true);
+    expect(vero.voci.filter((v) => v[2] === 'S').every((v) => v[4] === 20)).toBe(true);
+    expect(new Set(vero.voci.map((v) => v[0])).size).toBe(vero.voci.length);
+    for (const t of 'SRTCGAF') expect(vero.date[t]).toMatch(/^\d{4}-\d\d-\d\d$/);
   });
   it('codici a barre: cifra di controllo giusta e nessuno su due prodotti', () => {
-    const tutti = voci.flatMap((v) => [...(v[7]?.split(' ') ?? []), ...(v[8]?.split(' ') ?? [])]).filter(Boolean);
+    const tutti = vero.voci.flatMap((v) => [...(v[7]?.split(' ') ?? []), ...(v[8]?.split(' ') ?? [])]).filter(Boolean);
     const giusto = (c: string) => { const d = [...c].map(Number), k = d.pop()!; return (10 - (d.reverse().reduce((s, x, i) => s + x * (i % 2 ? 1 : 3), 0) % 10)) % 10 === k; };
     expect(tutti.filter((c) => !/^(\d{8}|\d{12,13})$/.test(c) || !giusto(c))).toEqual([]);
     expect(new Set(tutti).size).toBe(tutti.length);
-    expect(voci.filter((v) => v[7]).length).toBeGreaterThanOrEqual(400);
+    expect(vero.voci.filter((v) => v[7]).length).toBeGreaterThanOrEqual(350);
   });
   it('riconosce pacchetto e stecca', () => {
     const m = codiciABarre(voci);

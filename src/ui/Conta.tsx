@@ -32,7 +32,7 @@ export function Conta({ chiudi, solo = [] }: { chiudi: () => void; solo?: string
         : <p class="sotto">Passa ogni pacchetto o stecca allo scanner: nome, codice e prezzo li metto io. Oppure cerca il prodotto e scrivi quanti ne hai.</p>}
     </Foglio>
     {foto && <Fotocamera continua chiudi={() => scatta(false)} />}
-    {ignoto && <Nuovo codice={ignoto} chiudi={() => chiedi(null)} fatto={(id) => passato(id, 1)} />}
+    {ignoto && <Nuovo codice={ignoto} chiudi={() => chiedi(null)} fatto={passato} />}
   </>;
 }
 

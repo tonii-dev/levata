@@ -2,7 +2,7 @@
  * Il negozio è la somma dei suoi eventi. Ogni dispositivo aggiunge eventi e non riscrive mai quelli degli altri:
  * due casse aperte insieme non possono cancellarsi i dati, e chi era senza internet si riallinea dopo.
  */
-import { giornoDi, istante, type Calendario, type TipoNota } from './calendario';
+import { chiaveNota, giornoDi, istante, type Calendario, type TipoNota } from './calendario';
 
 export type Tipo = 'S' | 'R' | 'T' | 'C' | 'G' | 'A' | 'F' | 'X';
 export const TIPI: Record<Tipo, string> = {
@@ -24,6 +24,8 @@ export interface Prodotto {
   logista: boolean;
   /** codici abbinati a mano: quelli noti stanno già nel listino */
   barcode: string[];
+  /** come sopra, ma stampati sulla stecca: valgono tutte le confezioni che contiene */
+  stecche?: string[];
   /** confezioni per stecca o collo: si ordina a multipli di questo */
   collo: number;
   /** data del listino ADM da cui vengono prezzo e nome */
@@ -54,8 +56,10 @@ export type Corpo =
   | { k: 'annulla'; rif: string }
   | { k: 'conta'; p: string; q: number }
   | { k: 'rettifica'; p: string; q: number; perche: string }
-  | { k: 'ordine'; tipo: TipoNota; consegna: number; successiva: number; r: [string, number][] }
-  | { k: 'arrivo'; rif: string; r: [string, number][] }
+  /** decisi = prodotti tenuti bassi apposta (tetto di spesa, settimana fiacca): dopo l'invio non si ripropongono */
+  | { k: 'ordine'; tipo: TipoNota; consegna: number; successiva: number; r: [string, number][]; decisi?: string[] }
+  /** alle = quando la merce è arrivata davvero, se la conferma viene dopo */
+  | { k: 'arrivo'; rif: string; r: [string, number][]; alle?: number }
   | { k: 'prodotto'; p: string; c: Partial<Omit<Prodotto, 'id'>> }
   | { k: 'impostazioni'; c: Partial<Impostazioni> }
   /** quantità corretta a mano nella nota in preparazione; null = torna al consiglio */
@@ -96,7 +100,8 @@ export class Negozio {
   private annullati = new Set<string>();
 
   prodotti!: Map<string, Prodotto>;
-  perBarcode!: Map<string, string>;
+  /** codice abbinato a mano → prodotto, e se è quello della stecca */
+  perBarcode!: Map<string, { p: string; stecca: boolean }>;
   giacenze!: Map<string, Giacenza>;
   /** prodotto → giorno → confezioni passate in cassa */
   venduto!: Map<string, Map<number, number>>;
@@ -188,18 +193,23 @@ export class Negozio {
         this.aFineScorta(e.p, e.t, s);
         break;
       }
-      case 'ordine':
+      case 'ordine': {
         this.ordini.set(e.id, { id: e.id, t: e.t, tipo: e.tipo, consegna: e.consegna, successiva: e.successiva, r: e.r });
+        // Quel che era deciso a mano è già partito: da qui in poi contano solo le aggiunte scritte dopo.
+        const m = di(this.ritocchi, chiaveNota(e), () => new Map<string, number>());
+        for (const p of [...m.keys(), ...(e.decisi ?? [])]) m.set(p, 0);
         break;
+      }
       case 'arrivo': {
         const o = this.ordini.get(e.rif);
         if (o?.arrivato) break; // già scaricato da un altro dispositivo: non si conta due volte
-        if (o) o.arrivato = { t: e.t, r: e.r };
+        const t = vale(e);
+        if (o) o.arrivato = { t, r: e.r };
         for (const [p, q] of e.r) {
           const s = this.giac(p);
           // Se risultava sotto zero, sotto zero non poteva essere: si riparte dalla merce appena arrivata.
           s.q = Math.max(0, s.q) + q;
-          this.aFineScorta(p, e.t, s);
+          this.aFineScorta(p, t, s);
         }
         break;
       }
@@ -208,9 +218,10 @@ export class Negozio {
         const p: Prodotto = { id: e.p, nome: e.p, tipo: 'X', prezzo: 0, peso: 0, formato: '', logista: false, barcode: [], collo: 1, attivo: true, ...v, ...e.c };
         this.prodotti.set(e.p, p);
         if (e.c.prezzo !== undefined && e.c.prezzo !== v?.prezzo) di(this.prezzi, e.p, () => []).push([e.t, e.c.prezzo]);
-        if (e.c.barcode) {
-          for (const b of v?.barcode ?? []) if (this.perBarcode.get(b) === e.p) this.perBarcode.delete(b);
-          for (const b of p.barcode) this.perBarcode.set(b, e.p);
+        if (e.c.barcode || e.c.stecche) {
+          for (const b of [...(v?.barcode ?? []), ...(v?.stecche ?? [])]) if (this.perBarcode.get(b)?.p === e.p) this.perBarcode.delete(b);
+          for (const b of p.barcode) this.perBarcode.set(b, { p: e.p, stecca: false });
+          for (const b of p.stecche ?? []) this.perBarcode.set(b, { p: e.p, stecca: true });
         }
         break;
       }
@@ -245,7 +256,20 @@ export class Negozio {
     return q;
   }
   ordiniAperti() { return [...this.ordini.values()].filter((o) => !o.arrivato).sort((a, b) => a.consegna - b.consegna); }
+  /** Prodotti di questa consegna contati dal giorno in cui doveva arrivare: nel numero la merce nuova poteva già esserci. */
+  contatiDopo(o: Ordine, r: [string, number][]) { return r.filter(([p, q]) => q > 0 && (this.giacenze.get(p)?.conta ?? 0) >= istante(o.consegna)).map(([p]) => p); }
+  /**
+   * Da quando vale la merce di un ordine confermato adesso: dall'inizio del giorno di consegna, così le vendite fatte prima di
+   * confermare si tolgono dalla merce nuova. Se nel frattempo hai contato, prima o dopo la conta secondo se c'era già.
+   */
+  oraArrivo(o: Ordine, r: [string, number][], ora: number, cera?: boolean) {
+    const conte = this.contatiDopo(o, r).map((p) => this.giacenze.get(p)!.conta!), inizio = istante(o.consegna);
+    const t = !conte.length || cera === undefined ? inizio : cera ? Math.min(inizio, ...conte.map((x) => x - 1)) : Math.max(...conte) + 1;
+    return Math.max(o.t + 1, Math.min(t, ora));
+  }
   domanda(p: string, g: number) { return (this.venduto.get(p)?.get(g) ?? 0) + (this.stimato.get(p)?.get(g) ?? 0); }
 }
 
-const prima = (a: Evento, b: Evento) => a.t - b.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** Quando un evento conta: la merce vale da quando è arrivata, il resto da quando è stato registrato. */
+const vale = (e: Evento) => (e.k === 'arrivo' ? e.alle ?? e.t : e.t);
+const prima = (a: Evento, b: Evento) => vale(a) - vale(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
