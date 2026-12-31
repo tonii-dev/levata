@@ -3,6 +3,10 @@ name: Listino
 on:
   schedule:
     - cron: '23 4 * * *'
+  # Anche quando si aggiunge un codice a barre o si tocca lo script.
+  push:
+    branches: [main]
+    paths: ['strumenti/**', '.github/workflows/listino.yml']
   workflow_dispatch:
 permissions:
   contents: write
