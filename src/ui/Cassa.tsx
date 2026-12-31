@@ -1,33 +1,39 @@
 import { computed, signal } from '@preact/signals';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { giornoDi } from '../calendario';
+import { aggiungi, codiceVendita, gesti, modifica, righe as righeDi, togli, tuttiVia, type Riga } from '../conto';
 import { TIPI, type Prodotto, type Tipo } from '../negozio';
-import { adesso, adotta, attivi, dici, negozio, popolari, registra, riconosci } from '../stato';
+import { chiusoAltrove, passaggio } from '../nuvola';
+import { adesso, adotta, attivi, dici, mioDispositivo, negozio, popolari, registra, riconosci } from '../stato';
 import { tagli } from '../resto';
 import { bip } from '../scanner';
 import { CercaProdotto, euro, Foglio, Fotocamera, Icona, numero, Palette, Passo, useScanner, Vuoto } from './comuni';
 import { Nuovo } from './Nuovo';
 
-/** Lo scontrino aperto resta anche cambiando pagina. */
-const carrello = signal<Map<string, number>>(new Map());
-const totale = computed(() => { let t = 0; for (const [id, q] of carrello.value) t += q * (negozio.value.prodotti.get(id)?.prezzo ?? 0); return t; });
-const pezzi = computed(() => [...carrello.value.values()].reduce((a, b) => a + b, 0));
+/** Il conto aperto resta anche cambiando pagina. Nome e prezzo sono quelli di qui; se il prodotto non è ancora arrivato, quelli dell'altro schermo. */
+const righe = computed<Riga[]>(() => righeDi(gesti.value).map((r) => { const p = negozio.value.prodotti.get(r.id); return p ? { id: r.id, q: r.q, nome: p.nome, formato: p.formato, prezzo: p.prezzo } : r; }));
+const totale = computed(() => righe.value.reduce((t, r) => t + r.q * r.prezzo, 0));
+const pezzi = computed(() => righe.value.reduce((n, r) => n + r.q, 0));
 const nuovo = signal<string | null>(null);
 
-export function metti(id: string, q = 1) {
-  const m = new Map(carrello.value), v = (m.get(id) ?? 0) + q;
-  if (v > 0) m.set(id, v); else m.delete(id);
-  carrello.value = m;
-  bip();
+const quanti = (id: string) => righe.value.find((r) => r.id === id)?.q ?? 0;
+function cambia(id: string, piu: number) {
+  const p = negozio.value.prodotti.get(id) ?? righe.value.find((r) => r.id === id);
+  if (p && piu) modifica(piu > 0 ? aggiungi(gesti.value, p, piu) : togli(gesti.value, id, -piu));
 }
-const quantita = (id: string, q: number) => { const m = new Map(carrello.value); if (q > 0) m.set(id, q); else m.delete(id); carrello.value = m; };
+export function metti(id: string, q = 1) { cambia(id, q); bip(); }
 
 function incassa(pag: 'c' | 'e') {
-  const neg = negozio.value, r = [...carrello.value].map(([id, q]) => [id, q, neg.prodotti.get(id)!.prezzo] as [string, number, number]);
-  if (!r.length) return;
-  const prima = carrello.value, tot = totale.value, [e] = registra({ k: 'vendita', r, pag });
-  carrello.value = new Map();
-  dici(`Incassati ${euro(tot)}${pag === 'c' ? '' : ' con carta'}`, { nome: 'Annulla', fai: () => { registra({ k: 'annulla', rif: e!.id }); carrello.value = prima; } });
+  const conto = righe.value, tot = totale.value, id = codiceVendita(gesti.value);
+  if (!conto.length) return;
+  registra({ k: 'vendita', r: conto.map((r) => [r.id, r.q, r.prezzo]), pag, id });
+  modifica(tuttiVia(gesti.value), { id, d: mioDispositivo(), tot, pag });
+  dici(`Incassati ${euro(tot)}${pag === 'c' ? '' : ' con carta'}`, { nome: 'Annulla', fai: () => {
+    registra({ k: 'annulla', rif: id });
+    // Se intanto è cominciato il conto di un altro cliente, non ci si mescola dentro quello annullato.
+    if (pezzi.value) dici('Vendita annullata. C’è già un altro conto aperto: se serve, ripassa i prodotti.');
+    else for (const r of conto) cambia(r.id, r.q);
+  } });
 }
 
 export function letto(codice: string) {
@@ -44,6 +50,8 @@ const rapidi = computed(() => {
 export function Cassa() {
   const neg = negozio.value, [foto, scatta] = useState(false), [altri, apri] = useState(false), [ultimi, vedi] = useState(false);
   useScanner(letto);
+  const altrove = chiusoAltrove.value;
+  useEffect(() => { if (altrove) { dici(`Incassati ${euro(altrove.tot)} dall’altro schermo`); chiusoAltrove.value = null; } }, [altrove]);
   const g = neg.giornate.get(giornoDi(adesso.value)), n = pezzi.value;
   return (
     <div class="pag cassa">
@@ -51,11 +59,12 @@ export function Cassa() {
         <div class="tab scontrino">
           <header class="testa"><h1>Conto <small>{n ? `${n} ${n === 1 ? 'pezzo' : 'pezzi'}` : 'vuoto'}</small></h1>
             <div class="gesti"><button type="button" onClick={() => vedi(true)}><Icona n="orologio" />Oggi {euro(g?.incasso ?? 0)}</button><button type="button" class="quadro" onClick={() => scatta(true)} aria-label="Leggi con la fotocamera"><Icona n="foto" /></button></div></header>
+          {passaggio.value === 'solo' && <p class="striscia attento" role="alert"><Icona n="nuvola" /><span><b>Manca internet: il conto non passa da uno schermo all’altro.</b> Incassa dove hai passato i prodotti.</span></p>}
           <div class="righe-conto">
-            {[...carrello.value].reverse().map(([id, q]) => { const p = neg.prodotti.get(id)!, s = neg.quantita(id); return (
+            {[...righe.value].reverse().map((p) => { const { id, q } = p, s = neg.quantita(id); return (
               <div key={id}><span><b class="nome">{p.nome}{p.formato.includes('morbido') && <em> morbide</em>}</b><small>{euro(p.prezzo)} l’uno{s.nota && s.q <= 5 && <mark>{s.q <= 0 ? 'risultano finite' : `ultime ${s.q}`}</mark>}</small></span>
-                <Passo piccolo v={q} cambia={(x) => quantita(id, x)} etichetta={p.nome} /><Palette v={numero((q * p.prezzo) / 100, 2)} di={euro(q * p.prezzo)} /></div>); })}
-            {!n && <p class="invito"><b>Passa un prodotto allo scanner</b>oppure toccalo qui sotto.</p>}
+                <Passo piccolo v={q} cambia={(x) => cambia(id, x - q)} etichetta={p.nome} /><Palette v={numero((q * p.prezzo) / 100, 2)} di={euro(q * p.prezzo)} /></div>); })}
+            {!n && <p class="invito"><b>Passa un prodotto allo scanner</b>{passaggio.value === 'pari' ? 'anche dall’altro schermo, oppure toccalo qui sotto.' : 'oppure toccalo qui sotto.'}</p>}
           </div>
         </div>
         <div class="rapidi">{rapidi.value.map((p) => <Tasto key={p.id} p={p} />)}<button type="button" class="tasto cerca-altro" onClick={() => apri(true)}><Icona n="cerca" /><b>Cerca altro</b></button></div>
@@ -87,7 +96,7 @@ function Pagamento() {
 }
 
 function Tasto({ p }: { p: Prodotto }) {
-  const q = carrello.value.get(p.id), s = negozio.value.quantita(p.id);
+  const q = quanti(p.id), s = negozio.value.quantita(p.id);
   return <button type="button" class={`tasto${q ? ' su' : ''}`} onClick={() => metti(p.id)}><b>{p.nome}{p.formato.includes('morbido') && <em> morbide</em>}</b><span>{euro(p.prezzo)}{s.nota && s.q <= 5 && <small class={s.q <= 0 ? 'zero' : ''}>{s.q <= 0 ? 'finite' : `ultime ${s.q}`}</small>}</span>{q ? <i>{q}</i> : null}</button>;
 }
 

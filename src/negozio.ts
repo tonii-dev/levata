@@ -147,6 +147,9 @@ export class Negozio {
     return veri;
   }
 
+  /** Questo evento c'è già? */
+  ha(id: string) { return this.visti.has(id); }
+
   private giac(p: string) { return di(this.giacenze, p, () => ({ q: 0, nota: false }) as Giacenza); }
 
   private aFineScorta(p: string, t: number, g: Giacenza) {

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { daIso, dataBreve, GIORNI, giornoDi, iso } from '../calendario';
-import { configurata, esciNuvola, impostaSoci, soci, statoNuvola, utente } from '../nuvola';
+import { condividi, configurata, esciNuvola, impostaSoci, insieme, soci, statoNuvola, utente } from '../nuvola';
 import type { Evento, Impostazioni as Imp } from '../negozio';
 import { daVoce, idDi } from '../listino';
 import { adesso, dici, esci, impostaConferme, listino, modo, negozio, registra, ripristina, vai, type DaConfermare } from '../stato';
@@ -35,7 +35,7 @@ export function Impostazioni() {
       </section>
       <section class="riquadro"><h2>Dispositivi e accesso</h2>
         <p><b>{modo.value === 'demo' ? 'Demo' : NUVOLA[statoNuvola.value]}</b>{utente.value && ` · ${utente.value.email}`}</p>
-
+        {configurata && modo.value === 'negozio' && <div class="modulo"><label>Il conto aperto in cassa<select value={insieme.value ? 'si' : 'no'} onChange={(e) => condividi(e.currentTarget.value === 'si')}><option value="si">Lo stesso su tutti i dispositivi</option><option value="no">Solo su questo dispositivo</option></select></label></div>}
         {soci.value?.proprietario && <Soci />}
         <div class="gesti">{utente.value && <button type="button" onClick={() => esciNuvola()}>Esci dall'account</button>}
           {modo.value === 'demo' ? <button type="button" class="pieno" onClick={esci}>Chiudi la demo</button> : !configurata && (sicuro ? <button type="button" onClick={esci}>I dati restano qui: esci</button> : <button type="button" onClick={() => chiedi(true)}>Torna alla schermata iniziale</button>)}</div>

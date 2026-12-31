@@ -2,12 +2,14 @@
  * Collegamento tra dispositivi (Firebase, solo se configurato).
  * Ogni dispositivo scrive soltanto i propri documenti e legge quelli degli altri: niente sovrascritture.
  * Un documento contiene fino a 100 eventi, così anche un anno di vendite si scarica con poche letture.
+ * Il conto aperto in cassa è l'unico documento scritto da tutti: vedi conto.ts.
  */
-import { signal } from '@preact/signals';
+import { computed, effect, signal, untracked } from '@preact/signals';
 import { dispositivo, meta, PEZZO, pezzo, scriviMeta } from './archivio';
+import { azzera, collega, gesti, type Chiuso, type Gesti } from './conto';
 import { CONFIG, EMULATORE } from './firebase.config';
 import type { Evento } from './negozio';
-import { quandoRegistro, ricevi } from './stato';
+import { modo, pagina, quandoRegistro, ricevi } from './stato';
 
 export const configurata = CONFIG !== null;
 export const NEGOZIO = 'main';
@@ -15,6 +17,25 @@ export type StatoNuvola = 'spenta' | 'accesso' | 'negato' | 'invio' | 'pari' | '
 export const statoNuvola = signal<StatoNuvola>(configurata ? 'accesso' : 'spenta');
 export const utente = signal<{ uid: string; email: string; nome: string } | null>(null);
 export const soci = signal<{ proprietario: boolean; members: string[] } | null>(null);
+
+/** Questo dispositivo mostra in cassa lo stesso conto degli altri: si può spegnere, per esempio sul telefono. */
+const DA_SOLO = 'levata-conto-solo';
+export const insieme = signal(localStorage.getItem(DA_SOLO) === null);
+export function condividi(si: boolean) {
+  const comune = passaggio.value === 'pari';
+  if (si) localStorage.removeItem(DA_SOLO); else localStorage.setItem(DA_SOLO, '1');
+  insieme.value = si;
+  if (!si && comune) azzera(); // il conto comune resta agli altri: tenerne una copia qui lo farebbe incassare due volte
+}
+const confermato = signal<boolean | null>(null);
+/** pari = gli altri schermi vedono questo conto; solo = non ci arriva, e va incassato da qui */
+export const passaggio = computed<'spento' | 'pari' | 'solo'>(() => {
+  if (!configurata || !insieme.value) return 'spento';
+  if (confermato.value !== null) return confermato.value ? 'pari' : 'solo';
+  return statoNuvola.value === 'senza rete' ? 'solo' : 'spento';
+});
+/** Un conto appena incassato da un altro schermo, mentre qui si guarda la cassa. */
+export const chiusoAltrove = signal<Chiuso | null>(null);
 
 type SDK = Awaited<ReturnType<typeof carica>>;
 let sdk: Promise<SDK> | undefined;
@@ -110,10 +131,36 @@ async function sincronizza(uid: string, quando: (dentro: boolean) => void): Prom
     if (max && !snap.metadata.fromCache) scriviMeta('visto', max).catch(console.error);
   }, (e) => { console.warn('ascolto', e); const negato = e.code === 'permission-denied'; statoNuvola.value = negato ? 'negato' : 'senza rete'; if (negato) { vivo = false; quando(false); } });
 
+  const lascia = effect(() => (insieme.value ? untracked(() => seguiConto(fs, db, d)) : undefined));
   const smetti = quandoRegistro(invia), rete = () => invia();
   addEventListener('online', rete);
   const fuori = () => { statoNuvola.value = 'senza rete'; };
   addEventListener('offline', fuori);
   void invia();
-  return () => { vivo = false; clearTimeout(riprova); stacca(); smetti(); removeEventListener('online', rete); removeEventListener('offline', fuori); };
+  return () => { vivo = false; clearTimeout(riprova); stacca(); lascia(); smetti(); removeEventListener('online', rete); removeEventListener('offline', fuori); };
+}
+
+/** Il conto aperto, lo stesso su tutti gli schermi. Quel che si tocca qui si vede subito, e agli altri arriva appena c'è rete. */
+function seguiConto(fs: SDK['fs'], db: SDK['db'], d: string): () => void {
+  const rif = fs.doc(db, 'shops', NEGOZIO, 'cassa', 'conto'), remoto = signal<Gesti | null>(null);
+  let ultimo: string | undefined, primo = true, dubbio: ReturnType<typeof setTimeout> | undefined;
+  const incerto = () => { dubbio ??= setTimeout(() => { confermato.value = false; }, 4000); };
+  const certo = () => { clearTimeout(dubbio); dubbio = undefined; confermato.value = true; };
+  const mostra = effect(() => { if (modo.value === 'negozio' && remoto.value) gesti.value = remoto.value; });
+  const stacca = fs.onSnapshot(rif, { includeMetadataChanges: true }, (s) => {
+    const x = s.data() as { g?: Gesti; u?: Chiuso } | undefined, { fromCache, hasPendingWrites } = s.metadata;
+    remoto.value = x?.g ?? {};
+    if (fromCache || hasPendingWrites) incerto(); else certo();
+    if (fromCache) return;
+    if (!primo && x?.u && x.u.id !== ultimo && x.u.d !== d && modo.value === 'negozio' && pagina.value === 'cassa') chiusoAltrove.value = x.u;
+    ultimo = x?.u?.id; primo = false;
+  }, (e) => { console.warn('conto', e); collega(); remoto.value = null; confermato.value = false; });
+  collega((m, chiuso) => {
+    if (modo.peek() !== 'negozio') return;
+    const g = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v ?? fs.deleteField()]));
+    fs.setDoc(rif, { g, ...(chiuso ? { u: chiuso } : {}) }, { merge: true }).catch((e) => console.warn('conto', e));
+  });
+  const caduta = () => { confermato.value = false; };
+  addEventListener('offline', caduta);
+  return () => { stacca(); mostra(); collega(); clearTimeout(dubbio); confermato.value = null; removeEventListener('offline', caduta); };
 }

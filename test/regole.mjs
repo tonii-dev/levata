@@ -1,7 +1,7 @@
 /** Prova le regole del database sull'emulatore: `firebase emulators:start --project demo-levata`, poi `node test/regole.mjs`. */
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc, setLogLevel, updateDoc } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc, setLogLevel, updateDoc } from 'firebase/firestore';
 
 setLogLevel('silent');
 await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-levata/databases/(default)/documents', { method: 'DELETE' });
@@ -10,7 +10,7 @@ async function persona(nome, verificata = true) {
   const app = initializeApp({ apiKey: 'prova', projectId: 'demo-levata' }, nome), au = getAuth(app), db = getFirestore(app);
   connectAuthEmulator(au, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8080);
   if (nome !== 'nessuno') await signInWithCredential(au, GoogleAuthProvider.credential(JSON.stringify({ sub: nome, email: `${nome}@prova.test`, email_verified: verificata })));
-  return { db, uid: au.currentUser?.uid, neg: doc(db, 'shops', 'main'), log: (id) => doc(db, 'shops', 'main', 'log', id), tutto: () => getDocs(collection(db, 'shops', 'main', 'log')) };
+  return { db, uid: au.currentUser?.uid, neg: doc(db, 'shops', 'main'), conto: doc(db, 'shops', 'main', 'cassa', 'conto'), log: (id) => doc(db, 'shops', 'main', 'log', id), tutto: () => getDocs(collection(db, 'shops', 'main', 'log')) };
 }
 let bene = 0, male = 0;
 async function prova(nome, atteso, f) {
@@ -40,6 +40,17 @@ await prova('il socio non autorizzato resta fuori', 'no', () => socio.tutto());
 await prova('il titolare autorizza', 'si', () => updateDoc(titolare.neg, { members: ['socio@prova.test'] }));
 await prova('ora il socio legge', 'si', () => socio.tutto());
 await prova('e scrive', 'si', () => setDoc(socio.log('s-0'), pezzo('s', [1])));
+const gesto = { p: 'a1', q: 1, t: 1, n: 'MS', f: '', c: 560 };
+await prova('il conto si apre', 'si', () => setDoc(titolare.conto, { g: { x: gesto } }, { merge: true }));
+await prova('il socio ci aggiunge un pacchetto', 'si', () => setDoc(socio.conto, { g: { y: gesto } }, { merge: true }));
+await prova('lo legge', 'si', async () => { const g = (await getDoc(socio.conto)).data().g; if (!g.x || !g.y) throw new Error('mancano pacchetti'); });
+await prova('e lo incassa', 'si', () => setDoc(socio.conto, { g: { x: deleteField(), y: deleteField() }, u: { id: 'v', d: 's', tot: 1120, pag: 'c' } }, { merge: true }));
+await prova('un estraneo non vede il conto', 'no', () => getDoc(estraneo.conto));
+await prova('un estraneo non tocca il conto', 'no', () => setDoc(estraneo.conto, { g: { z: gesto } }, { merge: true }));
+await prova('senza accesso il conto è chiuso', 'no', () => getDoc(nessuno.conto));
+await prova('niente campi in più nel conto', 'no', () => setDoc(titolare.conto, { altro: 1 }, { merge: true }));
+await prova('un solo conto', 'no', () => setDoc(doc(titolare.db, 'shops', 'main', 'cassa', 'altro'), { g: {} }));
+await prova('il conto non si cancella', 'no', () => deleteDoc(titolare.conto));
 await prova('ma non cambia gli accessi', 'no', () => updateDoc(socio.neg, { members: ['socio@prova.test', 'estraneo@prova.test'] }));
 await prova('la proprietà non si trasferisce', 'no', () => updateDoc(titolare.neg, { owner: socio.uid }));
 await prova('le altre raccolte sono chiuse', 'no', () => getDoc(doc(titolare.db, 'altro', 'x')));

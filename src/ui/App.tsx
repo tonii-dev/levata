@@ -54,7 +54,7 @@ function ScannerOvunque({ pagina: p }: { pagina: string }) {
 
 function Avvisi() {
   const a = avviso.value;
-  return <div class="avvisi" role="status">{a && <p class={a.tono ?? ''}>{a.testo}{a.azione && <button type="button" onClick={() => { a.azione!.fai(); avviso.value = null; }}>{a.azione.nome}</button>}</p>}</div>;
+  return <div class="avvisi" role="status">{a && <p class={a.tono ?? ''}>{a.testo}{a.azione && <button type="button" onClick={() => { avviso.value = null; a.azione!.fai(); }}>{a.azione.nome}</button>}</p>}</div>;
 }
 
 function Ingresso() {

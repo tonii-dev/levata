@@ -29,6 +29,15 @@ service cloud.firestore {
         // Lo storico si allunga e basta: nessuno può cancellarlo.
         allow delete: if false;
       }
+
+      // Il conto aperto in cassa: uno solo, scritto insieme da tutti gli schermi del negozio.
+      match /cassa/{id} {
+        allow read: if dentro(neg());
+        allow create, update: if dentro(neg()) && id == 'conto'
+          && request.resource.data.keys().hasOnly(['g', 'u'])
+          && request.resource.data.g is map && request.resource.data.g.size() <= 1000;
+        allow delete: if false;
+      }
     }
   }
 }

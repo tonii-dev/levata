@@ -2,6 +2,7 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import * as archivio from './archivio';
 import { finestra, type TipoNota } from './calendario';
+import { azzera } from './conto';
 import { negozioDemo } from './demo';
 import { caricaListino, colloTipico, ricaricaListino, idDi, daVoce, indice, type Listino, type Voce } from './listino';
 import { Negozio, type Corpo, type Evento, type Prodotto } from './negozio';
@@ -28,11 +29,13 @@ const canale = 'BroadcastChannel' in globalThis ? new BroadcastChannel('levata')
 canale?.addEventListener('message', (m: MessageEvent<Evento[]>) => { if (modo.value === 'negozio') ricevi(m.data, false); });
 
 let ultimoT = 0;
-export function registra(...corpi: Corpo[]): Evento[] {
-  const eventi = corpi.map((c) => {
+/** Un corpo può portare il proprio codice: se quell'evento c'è già, non si registra due volte. */
+export function registra(...corpi: (Corpo & { id?: string })[]): Evento[] {
+  const eventi = corpi.filter((c) => !c.id || !corrente.ha(c.id)).map((c) => {
     ultimoT = Math.max(ultimoT + 1, Date.now()); // mai due eventi nello stesso istante: l'ordine resta quello dei gesti
     return { id: crypto.randomUUID(), t: ultimoT, d: disp, n: 0, ...c } as Evento;
   });
+  if (!eventi.length) return eventi;
   corrente.aggiungi(eventi);
   batch(() => { adesso.value = Math.max(adesso.value, ultimoT); tocca(); });
   if (modo.value === 'negozio') {
@@ -44,6 +47,7 @@ export function registra(...corpi: Corpo[]): Evento[] {
 
 /** Eventi arrivati da un altro dispositivo o da un'altra scheda. */
 export function ricevi(eventi: Evento[], salva = true) {
+  if (modo.value === 'demo') { if (salva) archivio.salvaAltrui(eventi).catch(console.error); return 0; } // il negozio vero non entra nella demo
   const nuovi = corrente.aggiungi(eventi);
   if (!nuovi.length) return 0;
   if (salva) archivio.salvaAltrui(nuovi).catch(console.error);
@@ -62,7 +66,9 @@ export function ripristina(eventi: Evento[]) {
 export async function apriNegozio() {
   try {
     disp = await archivio.dispositivo();
-    corrente = new Negozio(await archivio.leggiTutto());
+    const letto = new Negozio(await archivio.leggiTutto());
+    letto.aggiungi(corrente.eventi); // arrivati dagli altri dispositivi mentre leggevo
+    corrente = letto;
     navigator.storage?.persist?.().catch(() => {});
     localStorage.setItem('levata-modo', 'negozio');
     batch(() => { modo.value = 'negozio'; daConfermare.value = JSON.parse(localStorage.getItem(CONFERME) ?? '[]'); bozza.value = JSON.parse(localStorage.getItem(BOZZA) ?? '{}'); tocca(); });
@@ -77,12 +83,12 @@ export async function apriDemo() {
   const l = await caricaListino();
   disp = 'demo';
   corrente = new Negozio(negozioDemo(l.perCodice, Date.now()));
-  batch(() => { modo.value = 'demo'; daConfermare.value = []; bozza.value = {}; tocca(); });
+  batch(() => { azzera(); modo.value = 'demo'; daConfermare.value = []; bozza.value = {}; tocca(); });
 }
 export function esci() {
   localStorage.removeItem('levata-modo');
   corrente = new Negozio();
-  batch(() => { modo.value = 'ingresso'; tocca(); });
+  batch(() => { azzera(); modo.value = 'ingresso'; tocca(); });
 }
 
 export function vai(p: string) { location.hash = '/' + p; }
