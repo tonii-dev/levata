@@ -51,7 +51,7 @@ function Dispositivi({ apri }: { apri: (x: 'crea' | 'entra') => void }) {
   const l = legame.value, [codice, mostra] = useState(false), [stacca, chiedi] = useState(false), [vecchi, trovati] = useState(0);
   useEffect(() => { let vivo = true; if (l) cisonoVecchi(l).then((n) => { if (vivo) trovati(n); }, console.warn); return () => { vivo = false; }; }, [l]);
   const porta = async () => {
-    try { const x = accogli(await leggiVecchi(l!.url)); trovati(0); bastaVecchi(l!).catch(console.warn); dici(`${numero(x.presi)} prodotti e ${numero(x.contati)} giacenze portati in Levata.${x.dubbi ? ` ${numero(x.dubbi)} li riconosci tu, dallo scaffale.` : ''}`); if (x.dubbi) vai('scaffale'); }
+    try { const x = accogli(await leggiVecchi(l!.url)); trovati(0); bastaVecchi(l!).catch(console.warn); dici(`${numero(x.presi)} prodotti e ${numero(x.contati)} giacenze portati in Levata.${x.dubbi ? ` Altri ${numero(x.dubbi)} non li riconosco: te li chiedo quando li passi allo scanner.` : ''}`); }
     catch (e) { console.warn(e); dici('Non riesco a leggere il vecchio gestionale: riprova.', undefined, 'male'); }
   };
   return <>
