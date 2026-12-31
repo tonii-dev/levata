@@ -3,16 +3,16 @@ import { configurata, entra, osserva, statoNuvola, utente } from '../nuvola';
 import { apriDemo, apriNegozio, avviso, errore, esci, modo, pagina, vai } from '../stato';
 import { Andamento } from './Andamento';
 import { Cassa, letto } from './Cassa';
-import { Icona, useScanner } from './comuni';
+import { Icona, Palette, useScanner } from './comuni';
 import { Impostazioni } from './Impostazioni';
 import { Nota } from './Nota';
 import { Scaffale } from './Scaffale';
 
-const VOCI = [['nota', 'Nota'], ['cassa', 'Cassa'], ['scaffale', 'Scaffale'], ['andamento', 'Andamento']] as const;
+const VOCI = [['cassa', 'Cassa'], ['nota', 'Nota'], ['scaffale', 'Scaffale'], ['andamento', 'Andamento']] as const;
 
-/** L'insegna: la T dei tabaccai. */
+/** Il segno di Levata: una paletta del tabellone. */
 export const Insegna = ({ s = 44 }: { s?: number }) => (
-  <svg class="insegna" width={s} height={s} viewBox="0 0 48 48" aria-hidden="true"><rect x="1" y="1" width="46" height="46" rx="7" fill="#12306e" /><rect x="3.500" y="3.500" width="41" height="41" rx="5" fill="none" stroke="#fff" stroke-width="1.600" opacity=".55" /><path d="M11 12h26v8h-3.200c-.4-2.300-1.300-3-3.600-3h-2.700v16.500c0 1.700.6 2.200 3 2.500V38h-13v-2c2.400-.3 3-.8 3-2.500V17h-2.700c-2.300 0-3.200.7-3.600 3H11z" fill="#fff" /></svg>
+  <svg class="insegna" width={s} height={s} viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="7" fill="#17191b" /><path d="M12 5h24a3 3 0 0 1 3 3v15.400H9V8a3 3 0 0 1 3-3z" fill="#3b4044" /><path d="M9 24.600h30V40a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3z" fill="#2b2f32" /><path d="M17.500 11h6.500v20.500h8V37H17.500z" fill="#ffc917" /><path d="M9 23.400h30v1.200H9z" fill="#17191b" /></svg>
 );
 
 export function App() {
@@ -31,11 +31,11 @@ export function App() {
   return (
     <div class="app">
       <nav class="menu" aria-label="Sezioni">
-        <button type="button" class="marchio" onClick={() => vai('nota')} aria-label="Levata, vai alla nota"><Insegna /></button>
+        <button type="button" class="marchio" onClick={() => vai('nota')} aria-label="Levata, vai alla nota">Levata</button>
         {VOCI.map(([k, n]) => <a key={k} href={`#/${k}`} aria-current={p === k ? 'page' : undefined}><Icona n={k} s={23} /><span>{n}</span></a>)}
         <a class="ultima" href="#/impostazioni" aria-current={p === 'impostazioni' ? 'page' : undefined}><Icona n="impostazioni" s={23} /><span>Impostazioni</span>{configurata && modo.value === 'negozio' && <i class={`rete ${statoNuvola.value.replace(' ', '-')}`} title={statoNuvola.value} />}</a>
       </nav>
-      {modo.value === 'demo' && <p class="demo"><span><b>Demo.</b> Negozio e vendite inventati, prezzi veri. Prova tutto, non si rompe niente.</span><button type="button" onClick={esci}>Esci</button></p>}
+      {modo.value === 'demo' && <p class="demo"><span><b>Demo.</b> Negozio e vendite inventati, prezzi veri: prova pure tutto.</span><button type="button" onClick={esci}>Esci</button></p>}
       <main>
         {errore.value && <p class="striscia attento" role="alert"><Icona n="brace" /><span>{errore.value}</span></p>}
         <ScannerOvunque pagina={p!} />
@@ -63,7 +63,7 @@ function Ingresso() {
   return (
     <div class="ingresso">
       <div class="ingresso-testo">
-        <Insegna s={64} />
+        <p class="nome">Levata</p>
         <h1>La nota delle sigarette si fa da sola.</h1>
         <p>Levata sa quanto vendi, cosa sta arrivando e quando finisce ogni marca. Tu guardi i pochi casi dubbi, prendi il file per Logista e hai finito.</p>
         <div class="gesti">
@@ -80,13 +80,13 @@ function Ingresso() {
   );
 }
 
-/** Tre righe vere della nota, animate una volta sola: la sigaretta si consuma, l'ordine la riallunga. */
+/** Un pezzo di nota sul tabellone: le palette girano una volta sola, all'apertura. */
 function Vetrina() {
-  const righe: [string, string, number, number, string][] = [['Marlboro Rosse', 'Finisce sabato', 38, 88, '6'], ['Terea Amber', 'Vende il 35% in più', 52, 92, '4'], ['MS Bionde', 'Ti basta fino a lunedì', 81, 81, '0']];
+  const righe: [string, string, string, string][] = [['ven| 2', 'Marlboro Rosse', '3 giorni', '7'], ['mer| 7', 'Terea Amber', '1 giorno', '4'], ['mar|13', 'Camel Blue', 'mai', '4'], ['mer|14', 'Winston Blue', 'mai', '3'], ['ven|16', 'MS Bionde', 'mai', '1']];
   return (
-    <div class="vetrina" aria-hidden="true"><div class="vetrina-testa"><b>Nota di giovedì</b><span>arriva lunedì</span></div>
-      {righe.map(([n, m, a, b, q], i) => <div class="vetrina-riga" key={n} style={{ '--a': `${a}%`, '--b': `${b}%`, '--i': i }}><span><b>{n}</b><small>{m}</small></span><div class="sig"><i class="filtro" /><div class="corpo"><i class="carta" />{b > a && <i class="nuova" />}<i class="brace" /><i class="tacca" style={{ left: '55%' }} /></div></div><strong>{q}<small>stecche</small></strong></div>)}
+    <div class="vetrina tab" aria-hidden="true"><div class="vetrina-testa"><b>Nota di giovedì</b><span>arriva lunedì</span></div>
+      <div class="vetrina-riga capo"><span>Finisce</span><span>Marca</span><span>Resti senza</span><span>Stecche</span></div>
+      {righe.map(([g, n, s, q], i) => <div class={`vetrina-riga${s === 'mai' ? '' : ' tarda'}`} key={n} style={{ '--ritardo': `${i * 160}ms` }}><Palette v={g} /><b>{n}</b><span class="senza">{s}</span><Palette v={q} /></div>)}
     </div>
   );
 }
-

@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { cerca, formato, type Voce } from '../listino';
 import type { Prodotto } from '../negozio';
-import { unita, type Nota, type Riga } from '../nota';
+import { unita } from '../nota';
 import { bip, leggi, useScanner } from '../scanner';
 import { elencoListino, elencoMiei } from '../stato';
 
@@ -16,6 +16,7 @@ export const kg = (n: number) => `${numero(n, 2)} kg`;
 const VIE: Record<string, string> = {
   nota: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5', cassa: 'M4 10h16v10H4zM7 10V5h10v5M8 14h2M12 14h1M15 14h1M8 17h8', scaffale: 'M4 4h16M4 12h16M4 20h16M6 4v8M10 6v6M14 4v8M18 7v5M7 13v7M12 14v6M17 13v7',
   andamento: 'M4 19V5M4 19h16M8 15l4-5 3 3 5-7', impostazioni: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM12 2.8v2.7M12 18.5v2.7M2.8 12h2.700M18.5 12h2.700M5.5 5.5l1.900 1.900M16.6 16.6l1.900 1.900M5.5 18.5l1.900-1.900M16.6 7.4l1.900-1.900', regola: 'M4 7h8M17 7h3M14.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM4 17h3M12 17h8M9.5 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z', sale: 'M12 19V6M6.500 11.500L12 6l5.500 5.500', scende: 'M12 5v13M6.500 12.500L12 18l5.500-5.500', cerca: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4',
+  contanti: 'M3 7h18v10H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6.500 12h.01M17.500 12h.01', carta: 'M3 6h18v12H3zM3 10h18M6 15h4',
   piu: 'M12 5v14M5 12h14', meno: 'M5 12h14', chiudi: 'M6 6l12 12M18 6L6 18', fatto: 'M5 12.5l4.5 4.5L19 7.5', camion: 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   brace: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z', foto: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z', scarica: 'M12 4v11M7 11l5 5 5-5M5 20h14', copia: 'M9 9h11v11H9zM5 15H4V4h11v1',
   stampa: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z', invia: 'M4 12l16-8-6 16-3-7z', indietro: 'M15 5l-7 7 7 7', avanti: 'M9 5l7 7-7 7', orologio: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', codice: 'M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12', annulla: 'M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', nuvola: 'M7 18a4 4 0 0 1 0-8 5.5 5.5 0 0 1 10.5 .5A3.8 3.8 0 0 1 17 18z',
@@ -55,34 +56,14 @@ export function Foglio({ titolo, chiudi, children, largo, piede }: { titolo: str
   );
 }
 
-/**
- * La merce come una sigaretta che si consuma: la carta è quel che hai, la brace è il giorno in cui finisce,
- * la parte blu è quel che stai ordinando. Il tratteggio è il periodo senza merce.
- */
-export function Sigaretta({ x, f, ora }: { x: Riga; f: Nota['f']; ora: number }) {
-  const tot = scala(f) - ora;
-  const pos = (t: number | null) => (t === null ? 100 : Math.max(0, Math.min(100, ((t - ora) / tot) * 100)));
-  const pezzi = (v: Riga['vuoti']) => v.map((z) => [pos(z.da), pos(z.a)] as const).filter(([a, b]) => b > a);
-  const senza = pezzi(x.vuoti), con = pezzi(x.vuotiCon);
-  // Dove senza ordine sarebbe vuoto: prima il blu di quel che ordini, sopra il tratteggio di quel che manca comunque.
+/** Cifre e lettere su palette, come sui tabelloni delle stazioni: girano solo quelle che cambiano. «|» stacca due gruppi, uno spazio è una paletta vuota. */
+export function Palette({ v, di, classe = '' }: { v: string; di?: string; classe?: string }) {
+  const c = [...v], segno = (x: string) => x === ',' || x === '.', em = c.reduce((a, x) => a + (segno(x) || x === '|' ? 0.24 : 0.6), 0);
   return (
-    <div class="sig" role="img" aria-label={x.finisce === null ? 'Basta per tutto il periodo' : x.motivo}>
-      <i class="filtro" />
-      <div class="corpo">
-        <i class="carta" />
-        {senza.map(([a, b]) => <i class={x.colli ? 'nuova' : 'niente-carta'} style={{ left: `${a}%`, width: `${b - a}%` }} />)}
-        {con.map(([a, b]) => <><i class="niente-carta" style={{ left: `${a}%`, width: `${b - a}%` }} /><i class="vuoto" style={{ left: `${a}%`, width: `${b - a}%` }} /></>)}
-        {con.map(([a]) => <i class="brace" style={{ left: `${a}%` }} />)}
-        <i class="tacca" style={{ left: `${pos(consegnaMs(f))}%` }} />
-        <i class="tacca" style={{ left: `${pos(successivaMs(f))}%` }} />
-      </div>
-    </div>
+    <span class={`palette ${classe}`} style={{ '--em': em.toFixed(2) }}><span class="nascosto">{di ?? v.replace('|', ' ')}</span>
+      <span class="celle" aria-hidden="true">{c.map((x, i) => { const k = c.length - i; return x === '|' ? <i key={k} class="stacco" /> : segno(x) ? <i key={k} class="segno">{x}</i> : <i key={k} style={{ '--i': i }}><b key={x} class={x === 'm' ? 'largo' : ''}>{x}</b></i>; })}</span></span>
   );
 }
-const MS = 86_400_000, locale = (g: number) => { const d = new Date(g * MS); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 9).getTime(); };
-export const consegnaMs = (f: Nota['f']) => locale(f.consegna);
-export const successivaMs = (f: Nota['f']) => locale(f.successiva);
-export const scala = (f: Nota['f']) => successivaMs(f) + 3 * MS;
 
 export const Sotto = ({ p, codice = true }: { p: Pick<Prodotto, 'aams' | 'tipo' | 'formato'>; codice?: boolean }) => (
   <span class="sotto">{[formato(p), codice && p.aams && `cod. ${p.aams}`].filter(Boolean).join(' · ')}</span>

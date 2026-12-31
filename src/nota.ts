@@ -10,7 +10,7 @@
  *
  * Regolare e straordinaria usano lo stesso calcolo: cambia solo il periodo da coprire.
  */
-import { chiaveNota, finestra, giornoDi, istante, nomeGiorno, quando, settimana, type Finestra, type TipoNota } from './calendario';
+import { chiaveNota, finestra, GIORNO, giornoDi, istante, nomeGiorno, quando, settimana, type Finestra, type TipoNota } from './calendario';
 import { AGGIO, type Impostazioni, type Negozio, type Prodotto } from './negozio';
 
 const MEMORIA = 28, STORIA = 120;
@@ -177,6 +177,11 @@ function vuoti(q: number, media: number, r: Ritmo, ora: number, arrivi: Map<numb
     resta = Math.max(0, resta - uso);
   }
   return v;
+}
+/** Giorni in cui, con la quantità scelta, la marca manca da qui alla consegna dopo. */
+export function giorniSenza(x: Pick<Riga, 'vuotiCon'>, f: { successiva: number }): number {
+  const ultimo = istante(f.successiva, 9);
+  return x.vuotiCon.reduce((s, v) => s + Math.max(0, Math.min(v.a ?? ultimo, ultimo) - v.da), 0) / GIORNO;
 }
 const fine = (v: Vuoto[]) => { const u = v.at(-1); return u && u.a === null ? u.da : null; };
 

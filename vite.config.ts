@@ -8,7 +8,7 @@ function offline(): Plugin {
   return {
     name: 'offline', apply: 'build',
     generateBundle(_, pacco) {
-      const nomi = Object.keys(pacco).filter((f) => /\.(js|css|woff2|html)$/.test(f) && !/index\.esm|fotocamera|ponyfill|italic|-ext-|vietnamese/.test(f));
+      const nomi = Object.keys(pacco).filter((f) => /\.(js|css|woff2|html)$/.test(f) && !/index\.esm|fotocamera|ponyfill|italic|-ext-|vietnamese|cyrillic|greek|extra-wght/.test(f));
       const fissi = ['listino.json', 'app.webmanifest', 'icona.svg', 'icona-192.png'];
       const h = createHash('sha256');
       for (const f of nomi.sort()) { const x = pacco[f]!; h.update(f).update(x.type === 'chunk' ? x.code : x.source); }

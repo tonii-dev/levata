@@ -4,18 +4,18 @@
 
 **[Apri l'app](https://tonii-dev.github.io/levata/)** · **[Guarda la demo](https://tonii-dev.github.io/levata/#/demo)** (negozio e vendite inventati, prezzi veri)
 
-![La nota, con una barra a forma di sigaretta per ogni prodotto](docs/nota.jpg)
+![La nota come un tabellone delle partenze: per ogni marca il giorno in cui finisce](docs/nota.jpg)
 
 ## Come si legge la nota
 
-Ogni prodotto è una sigaretta che si consuma nel tempo:
+È un tabellone delle partenze: in alto le marche che finiscono prima.
 
-| Segno | Significato |
+| Colonna | Significato |
 |---|---|
-| carta bianca | la merce che hai, compresa quella già in arrivo |
-| brace | il giorno in cui finisce |
-| blu | quello che stai ordinando |
-| tratteggio | il periodo in cui resti senza |
+| Finisce | il giorno in cui la marca manca per la prima volta |
+| Ne hai, In arrivo | i pacchetti sullo scaffale e quelli già ordinati |
+| Resti senza | per quanto manca, con le stecche scelte; se è giallo, resti scoperto |
+| Stecche | quante ne ordini: il più e il meno le cambiano, e il resto si ricalcola |
 
 In cima ci sono solo i casi da guardare. Il resto è già pronto: scarichi il file Excel, lo carichi sul portale Logista e confermi.
 
@@ -27,7 +27,7 @@ In cima ci sono solo i casi da guardare. Il resto è già pronto: scarichi il fi
 - **Merce in arrivo** sottratta dalla nota, controllo di cosa è arrivato, storico e riuso delle note passate.
 - **Listino ADM completo**: 4.385 prodotti con codice, prezzo e peso (sigarette, stick, trinciati, sigari, sigaretti, tabacco da pipa e da fiuto). Prezzi e nomi si aggiornano da soli.
 - **Codici a barre già dentro** per 401 prodotti, i più venduti, e per 272 stecche: passi il pacchetto e non compili niente. Un codice mai visto si abbina una volta sola.
-- **Cassa** con lettore di codici a barre o fotocamera, resto e annullamento.
+- **Cassa** con lettore di codici a barre o fotocamera, totale che si legge da lontano, resto e annullamento.
 - **Conta dello scaffale**: un elenco e un numero per riga, un pacchetto vale uno e una stecca dieci. Bastano due conte per stimare le vendite, anche senza usare la cassa.
 - **Andamento**: chi sale e chi scende, guadagno perso quando la merce finisce, effetto dei cambi di prezzo, dati pronti per un'analisi con Claude.
 

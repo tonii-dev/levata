@@ -28,7 +28,7 @@ export function Conta({ chiudi, solo = [] }: { chiudi: () => void; solo?: string
     <Foglio titolo="Quanti ne hai?" chiudi={chiudi} largo piede={<><span class="sotto">{scritti ? 'Le righe vuote restano come sono' : ''}</span><button type="button" class={scritti ? 'pieno' : ''} onClick={scritti ? salva : chiudi}>{scritti ? `Salva ${scritti === 1 ? 'un prodotto' : `${scritti} prodotti`}` : 'Chiudi'}</button></>}>
       <div class="cerca-riga"><CercaProdotto autofocus={!righe.length} segnaposto="Passa lo scanner o cerca" scegli={(s) => inCima('mio' in s ? s.mio.id : idDi(s.voce[0]), true)} />
         <button type="button" class="tondo grande" onClick={() => scatta(true)} aria-label="Leggi con la fotocamera"><Icona n="foto" /></button></div>
-      {righe.length ? <ul class="righe semplici conta" ref={rif}>{righe.map((id) => <RigaConta key={id} id={id} />)}</ul>
+      {righe.length ? <ul class="righe semplici tab conta" ref={rif}>{righe.map((id) => <RigaConta key={id} id={id} />)}</ul>
         : <p class="sotto">Passa ogni pacchetto o stecca allo scanner: nome, codice e prezzo li metto io. Oppure cerca il prodotto e scrivi quanti ne hai.</p>}
     </Foglio>
     {foto && <Fotocamera continua chiudi={() => scatta(false)} />}

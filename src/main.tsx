@@ -1,5 +1,6 @@
 import { render } from 'preact';
-import '@fontsource-variable/archivo/standard.css';
+import '@fontsource-variable/sofia-sans/wght.css';
+import '@fontsource-variable/sofia-sans-extra-condensed/wght.css';
 import './stile.css';
 import { aggiornaListino, avvia, dici } from './stato';
 import { App } from './ui/App';

@@ -3,7 +3,7 @@ import { daIso, dataBreve, giornoDi } from '../calendario';
 import { cerca, formato, idDi, type Voce } from '../listino';
 import { TIPI, type Prodotto, type Tipo } from '../negozio';
 import { abbinaBarcode, adesso, adotta, attivi, dici, elencoListino, elencoMiei, identifica, listino, negozio, pagina, puoEssereStecca, registra, riconosci, vai } from '../stato';
-import { coda, euro, Foglio, Icona, numero, Passo, Segmenti, Sotto, useScanner, Vuoto } from './comuni';
+import { coda, euro, Foglio, Icona, numero, Palette, Passo, Segmenti, Sotto, useScanner, Vuoto } from './comuni';
 import { Conta } from './Conta';
 import { Barre } from './Grafici';
 import { Nuovo } from './Nuovo';
@@ -42,8 +42,8 @@ function Miei({ apri, conta }: { apri: (id: string) => void; conta: () => void }
 
     <CampoCerca q={q} metti={metti} segnaposto="Cerca tra i miei" />
     <Filtri t={t} cambia={filtra} tipi={(Object.keys(TIPI) as Tipo[]).filter((x) => attivi.value.some((p) => p.tipo === x))} />
-    <ul class="righe semplici">{r.map((p) => { const s = neg.quantita(p.id); return (
-      <li key={p.id}><button type="button" class="chi" onClick={() => apri(p.id)}><b>{p.nome}</b><Sotto p={p} /></button><span class={`giac${!s.nota ? ' ignota' : s.q <= 0 ? ' zero' : ''}`} title={s.nota ? 'Quanti ne hai' : 'Mai contato'}><span class="nascosto">{s.nota ? 'ne hai ' : 'mai contato '}</span>{s.nota ? numero(s.q) : '?'}</span><span class="prezzo">{euro(p.prezzo)}</span></li>); })}</ul>
+    <ul class="righe semplici tab">{r.map((p) => { const s = neg.quantita(p.id); return (
+      <li key={p.id}><button type="button" class="chi" onClick={() => apri(p.id)}><b>{p.nome}</b><Sotto p={p} /></button><span class={`giac${!s.nota ? ' ignota' : s.q <= 0 ? ' zero' : ''}`} title={s.nota ? 'Quanti ne hai' : 'Mai contato'}>{s.nota ? <Palette v={s.q < 0 ? `−${-s.q}` : String(s.q)} di={`ne hai ${s.q}`} /> : <span class="sotto">mai contato</span>}</span><span class="prezzo">{euro(p.prezzo)}</span></li>); })}</ul>
     {!r.length && <p class="sotto centro">Nessun prodotto trovato.</p>}
   </>;
 }
@@ -58,7 +58,7 @@ function Catalogo({ apri }: { apri: (id: string) => void }) {
     <CampoCerca q={q} metti={(x) => { metti(x); piu(80); if (x && !q) filtra('tutti'); }} segnaposto={`Cerca tra ${numero(l.voci.length)} prodotti`} />
     <Filtri t={t} cambia={(x) => { filtra(x); piu(80); }} tipi={ORDINE} />
     <p class="sotto">{numero(r.length)} prodotti{data && ` · listino ufficiale ADM del ${dataBreve(daIso(data))} ${data.slice(0, 4)}`}</p>
-    <ul class="righe semplici">{r.slice(0, quanti).map((v) => { const id = idDi(v[0]), ho = neg.prodotti.get(id)?.attivo; return (
+    <ul class="righe semplici tab">{r.slice(0, quanti).map((v) => { const id = idDi(v[0]), ho = neg.prodotti.get(id)?.attivo; return (
       <li key={v[0]}><div class="chi"><b>{v[1]}</b><span class="sotto">{[formato({ tipo: v[2], formato: v[5] }), `cod. ${v[0]}`, v[7] && `barre ${v[7].split(' ')[0]}`, !v[6] && 'non da Logista'].filter(Boolean).join(' · ')}</span></div><span class="prezzo">{euro(v[3])}</span>
         {ho ? <button type="button" class="tondo ho" aria-label={`${v[1]}: apri`} onClick={() => apri(id)}><Icona n="fatto" /></button> : <button type="button" class="tondo" aria-label={`Aggiungi ${v[1]} ai miei`} onClick={() => { adotta(v); dici(`${v[1]} aggiunto ai tuoi.`); }}><Icona n="piu" /></button>}</li>); })}</ul>
     {r.length > quanti && <button type="button" class="altri" onClick={() => piu(quanti + 200)}>Mostra altri</button>}
