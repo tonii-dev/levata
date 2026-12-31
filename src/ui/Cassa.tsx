@@ -46,7 +46,7 @@ export function Cassa() {
         <h1 class="nascosto">Cassa</h1>
         <div class="cerca-riga"><CercaProdotto segnaposto="Cerca o passa lo scanner" scegli={(s) => metti('mio' in s ? s.mio.id : adotta(s.voce))} />
           <button type="button" class="tondo grande" onClick={() => scatta(true)} aria-label="Leggi con la fotocamera"><Icona n="foto" /></button></div>
-        <div class="filtri">{(['tutti', ...tipi] as const).map((t) => <button key={t} type="button" aria-pressed={t === tipo} onClick={() => filtra(t)}>{t === 'tutti' ? 'Più venduti' : TIPI[t]}</button>)}</div>
+        <div class="filtri">{(['tutti', ...tipi] as const).map((t) => <button key={t} type="button" class={`t-${t}`} aria-pressed={t === tipo} onClick={() => filtra(t)}>{t === 'tutti' ? 'Più venduti' : TIPI[t]}</button>)}</div>
         {tasti.length ? <div class="tasti-cassa">{tasti.map((p) => <Tasto key={p.id} p={p} />)}</div>
           : <Vuoto titolo="Ancora nessun prodotto"><p>Passa un pacchetto allo scanner: nome e prezzo ci sono già. Oppure cercalo qui sopra.</p></Vuoto>}
       </section>

@@ -61,7 +61,7 @@ function Pagina() {
           <Segmenti etichetta="Tipo di nota" v={tipoNota.value} cambia={(t) => { tipoScelto.value = t; }} voci={[['R', 'Regolare'], ['S', 'Straordinaria']]} />
           <h1>Nota di {nomeGiorno(f.nota)}</h1>
           <p class="arriva">Arriva <b>{quando(f.consegna, oggi)}</b>, deve bastare fino a <b>{quando(f.successiva, oggi)}</b>.</p>
-          <p class={`scade${f.scade - ora < 3 * 3_600_000 ? ' brace' : ''}`}><Icona n="orologio" s={18} />Da inviare entro {quando(giornoDi(f.scade), oggi)} alle {new Date(f.scade).getHours()}:00 · {resta(f.scade - ora)}</p>
+          <p class={`scade${f.scade - ora < 3 * 3_600_000 ? ' brace' : ''}`}><Icona n="orologio" s={18} />Da inviare entro {quando(giornoDi(f.scade), oggi)} alle {new Date(f.scade).getHours()}:00, {resta(f.scade - ora)}</p>
           {f.spostata && <p class="striscia"><Icona n="camion" /><span><b>{f.spostata}:</b> la consegna slitta a {dataLunga(f.consegna)}. Verificalo sul calendario Logista.</span></p>}
           {f.anticipata && <p class="striscia attento"><Icona n="brace" /><span><b>{f.anticipata} anticipa la scadenza</b> a {dataLunga(giornoDi(f.scade))}. Controlla sul portale che l'orario sia confermato.</span></p>}
         </header>
@@ -81,7 +81,7 @@ function Pagina() {
           : cieche.length > 0 && <div class="striscia"><Icona n="scaffale" /><span><b>{cieche.length === 1 ? 'Un prodotto mai contato.' : `${cieche.length} prodotti mai contati.`}</b> Dimmi quanti ne hai e li propongo io.</span>
             <div class="gesti"><button type="button" onClick={() => { daContare.value = cieche.map((x) => x.p.id); foglio.value = 'conta'; }}>Scrivi quanti ne hai</button></div></div>}
 
-        <div class="cerca-riga"><CercaProdotto segnaposto="Aggiungi alla nota: cerca o passa lo scanner" scegli={(s) => {
+        <div class="cerca-riga"><CercaProdotto segnaposto="Aggiungi: cerca o passa lo scanner" scegli={(s) => {
           const id = 'mio' in s ? s.mio.id : adotta(s.voce), x = nota.value.righe.find((r) => r.p.id === id);
           if (x && x.colli === 0) registra({ k: 'ritocco', nota: n.chiave, p: id, q: 1 });
           vaiA(id);
@@ -135,19 +135,19 @@ function Assi({ n, ora }: { n: TNota; ora: number }) {
   const tot = scala(n.f) - ora, p = (t: number) => `${((t - ora) / tot) * 100}%`;
   const et = (g: number) => `${GIORNI_CORTI[settimana(g)]} ${dataBreve(g).split(' ')[0]}`;
   return (
-    <div class="assi" aria-hidden="true"><div>
+    <div class="assi" aria-hidden="true"><p class="legenda"><span class="l-hai">ne hai</span><span class="l-ordini">ordini</span><span class="l-senza">resti senza</span></p><div>
       <span class="ora">oggi</span><span style={{ left: p(consegnaMs(n.f)) }}><Icona n="camion" s={15} />{et(n.f.consegna)}</span><span style={{ left: p(successivaMs(n.f)) }}><Icona n="camion" s={15} />{et(n.f.successiva)}</span>
     </div></div>
   );
 }
 
-const stato = (x: Riga) => `${x.nota ? `${x.giac < 0 ? 'Risultano' : 'Ne hai'} ${x.giac}` : 'Mai contate'}${x.arrivo ? ` + ${x.arrivo} in arrivo` : ''}`;
+const stato = (x: Riga) => `${x.nota ? `${x.giac < 0 ? `Risultano −${-x.giac}` : `Ne hai ${x.giac}`}` : 'Mai contate'}${x.arrivo ? ` + ${x.arrivo} in arrivo` : ''}`;
 
 function Scheda({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
   const [q, metti] = useState(''), conta = x.segnali.includes('conta');
   const salva = () => { if (q === '') return; registra({ k: 'conta', p: x.p.id, q: Math.max(0, Math.round(+q)) }); metti(''); };
   return (
-    <li class="scheda" id={'r-' + x.p.id}>
+    <li class={`scheda${x.ritoccata ? ' toccata' : ''}`} id={'r-' + x.p.id}>
       <div class="chi"><b>{x.p.nome}</b><Sotto p={x.p} codice={false} /></div>
       <Sigaretta x={x} f={n.f} ora={ora} />
       <p class="motivo">{x.motivo}</p>
@@ -163,7 +163,7 @@ function Scheda({ x, n, ora }: { x: Riga; n: TNota; ora: number }) {
 function RigaNota({ x, n, ora, barra = !x.cieca }: { x: Riga; n: TNota; ora: number; barra?: boolean }) {
   const [aperta, apri] = useState(false);
   return (
-    <li id={'r-' + x.p.id} class={x.colli ? '' : 'spenta'}>
+    <li id={'r-' + x.p.id} class={`${x.colli ? '' : 'spenta'}${x.ritoccata ? ' toccata' : ''}`}>
       <button type="button" class="chi" aria-expanded={aperta} onClick={() => apri(!aperta)}><b>{x.p.nome}{x.p.formato.includes('morbido') && <em> morbide</em>}</b><span class="sotto">{stato(x)}{x.ritoccata && <mark>consigliate {x.consiglio}</mark>}{x.tagliata && <mark>budget</mark>}{!x.p.logista && <mark>a parte</mark>}</span></button>
       {barra && <Sigaretta x={x} f={n.f} ora={ora} />}
       <Passo piccolo v={x.colli} cambia={(v) => imposta(n, x, v)} etichetta={x.p.nome} />
@@ -183,7 +183,7 @@ function Riepilogo({ n, mancano }: { n: TNota; mancano: number }) {
         <p><b>{numero(n.tot.colli)}</b><span>stecche e colli</span></p><p><b>{numero(n.tot.kg, 2)}</b><span>kg convenzionali</span></p><p><b>{euroTondi(n.tot.costo)}</b><span>da pagare, circa</span></p>
       </div>
       <div class="azione"><button type="button" class="pieno grande" disabled={!n.tot.colli} onClick={() => { foglio.value = 'invio'; }}>Invia la nota</button>
-        <button type="button" class="regola" aria-expanded={altro} onClick={() => apri(!altro)}><Icona n="impostazioni" /><span>Regola</span></button></div>
+        <button type="button" class="regola" aria-expanded={altro} onClick={() => apri(!altro)}><Icona n="regola" /><span>Regola</span></button></div>
       <div class={`regolazioni${altro ? ' aperte' : ''}`}>
         <fieldset><legend>Che settimana sarà?</legend><Segmenti etichetta="Che settimana sarà" v={String(o.fattore ?? 1)} cambia={(v) => cambia({ fattore: +v })} voci={[['0.75', 'Fiacca'], ['1', 'Normale'], ['1.25', 'Forte'], ['1.5', 'Festa']]} /></fieldset>
         <fieldset><legend>Scorta</legend><Segmenti etichetta="Scorta" v={neg.imp.scorta} cambia={(v) => registra({ k: 'impostazioni', c: { scorta: v } })} voci={[['stretta', 'Stretta'], ['giusta', 'Giusta'], ['larga', 'Larga']]} /></fieldset>

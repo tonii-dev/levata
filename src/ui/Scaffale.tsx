@@ -43,7 +43,7 @@ function Miei({ apri, conta }: { apri: (id: string) => void; conta: () => void }
     <CampoCerca q={q} metti={metti} segnaposto="Cerca tra i miei" />
     <Filtri t={t} cambia={filtra} tipi={(Object.keys(TIPI) as Tipo[]).filter((x) => attivi.value.some((p) => p.tipo === x))} />
     <ul class="righe semplici">{r.map((p) => { const s = neg.quantita(p.id); return (
-      <li key={p.id}><button type="button" class="chi" onClick={() => apri(p.id)}><b>{p.nome}</b><Sotto p={p} /></button><span class={`giac${!s.nota ? ' ignota' : s.q <= 0 ? ' zero' : ''}`}>{s.nota ? s.q : '?'}</span><span class="prezzo">{euro(p.prezzo)}</span></li>); })}</ul>
+      <li key={p.id}><button type="button" class="chi" onClick={() => apri(p.id)}><b>{p.nome}</b><Sotto p={p} /></button><span class={`giac${!s.nota ? ' ignota' : s.q <= 0 ? ' zero' : ''}`} title={s.nota ? 'Quanti ne hai' : 'Mai contato'}><span class="nascosto">{s.nota ? 'ne hai ' : 'mai contato '}</span>{s.nota ? numero(s.q) : '?'}</span><span class="prezzo">{euro(p.prezzo)}</span></li>); })}</ul>
     {!r.length && <p class="sotto centro">Nessun prodotto trovato.</p>}
   </>;
 }

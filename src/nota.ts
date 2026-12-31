@@ -274,7 +274,7 @@ const parteDelGiorno = (t: number) => { const h = new Date(t).getHours(); return
 function motivo(x: Riga, f: Finestra, oggi: number, solito: number | null): string {
   const { p, stima: s } = x, su = new Set(x.segnali), frasi: string[] = [];
   if (!x.nota) frasi.push('Non so quante ne hai: contale e il conto diventa preciso.');
-  else if (x.giac < 0) frasi.push(`Risultano ${x.giac}: impossibile, conta lo scaffale.`);
+  else if (x.giac < 0) frasi.push(`Risultano −${-x.giac}: impossibile, conta lo scaffale.`);
   if (su.has('buca') && x.finisce !== null) {
     const g = giornoDi(x.finisce);
     frasi.push(x.giac <= 0 ? `È già finita e la merce arriva ${quando(f.consegna, oggi)}.`

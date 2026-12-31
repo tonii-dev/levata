@@ -35,8 +35,8 @@ export function App() {
         {VOCI.map(([k, n]) => <a key={k} href={`#/${k}`} aria-current={p === k ? 'page' : undefined}><Icona n={k} s={23} /><span>{n}</span></a>)}
         <a class="ultima" href="#/impostazioni" aria-current={p === 'impostazioni' ? 'page' : undefined}><Icona n="impostazioni" s={23} /><span>Impostazioni</span>{configurata && modo.value === 'negozio' && <i class={`rete ${statoNuvola.value.replace(' ', '-')}`} title={statoNuvola.value} />}</a>
       </nav>
+      {modo.value === 'demo' && <p class="demo"><span><b>Demo.</b> Negozio e vendite inventati, prezzi veri. Prova tutto, non si rompe niente.</span><button type="button" onClick={esci}>Esci</button></p>}
       <main>
-        {modo.value === 'demo' && <p class="demo"><span><b>Demo.</b> Negozio e vendite inventati, prezzi veri. Prova tutto, non si rompe niente.</span><button type="button" onClick={esci}>Esci</button></p>}
         {errore.value && <p class="striscia attento" role="alert"><Icona n="brace" /><span>{errore.value}</span></p>}
         <ScannerOvunque pagina={p!} />
         {p === 'cassa' ? <Cassa /> : p === 'scaffale' ? <Scaffale /> : p === 'andamento' ? <Andamento /> : p === 'impostazioni' ? <Impostazioni /> : <Nota />}
